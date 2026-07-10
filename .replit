@@ -1,20 +1,27 @@
-modules = ["nodejs-24"]
+run = "npm run web -- --host lan"
+entrypoint = "package.json"
+hidden = [".expo", "dist", "node_modules"]
+modules = ["nodejs-20"]
 
 [deployment]
-router = "application"
-deploymentTarget = "autoscale"
+build = ["sh", "-c", "npm ci && npm run export:web"]
+run = ["sh", "-c", "npx expo serve --port 8080"]
 
-[deployment.postBuild]
-args = ["pnpm", "store", "prune"]
-env = { "CI" = "true" }
+[[ports]]
+localPort = 8080
+externalPort = 8080
 
-[workflows]
-runButton = "Project"
+[[ports]]
+localPort = 8081
+externalPort = 80
+
+[[ports]]
+localPort = 8082
+externalPort = 3000
+
+[userenv]
+
+[userenv.shared]
 
 [agent]
-stack = "PNPM_WORKSPACE"
 expertMode = true
-
-[postMerge]
-path = "scripts/post-merge.sh"
-timeoutMs = 20000

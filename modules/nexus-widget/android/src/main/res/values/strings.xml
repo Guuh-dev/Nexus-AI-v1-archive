@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="nexus_widget_name">Nexus AI — Missão de hoje</string>
+  <string name="nexus_widget_description">Missão, tarefas, progresso e sequência do Nexus AI</string>
+  <string name="nexus_widget_mascot_description">Mascote pixel do Nexus</string>
+</resources>
