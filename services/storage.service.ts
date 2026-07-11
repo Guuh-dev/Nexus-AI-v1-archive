@@ -12,7 +12,7 @@ import {
   TEMP_STORAGE_KEYS,
 } from "@/constants/defaults";
 import { appDataSchema, preferencesSchema, progressSchema } from "@/schemas/storage.schema";
-import type { AppData, Profile } from "@/types";
+import type { AppData, Preferences, Profile, ProgressState } from "@/types";
 import { createId } from "@/utils/ids";
 
 export type NexusCheckpoint = { id: string; label: string; createdAt: string; data: AppData };
@@ -138,7 +138,7 @@ function recoverAppData(raw: unknown): AppData {
       };
       const parsedPreferences = preferencesSchema.safeParse(candidate);
       return parsedPreferences.success
-        ? parsedPreferences.data
+        ? parsedPreferences.data as Preferences
         : deepClone(DEFAULT_PREFERENCES);
     })(),
     progress: (() => {
@@ -152,7 +152,7 @@ function recoverAppData(raw: unknown): AppData {
       };
       const parsedProgress = progressSchema.safeParse(candidate);
       return parsedProgress.success
-        ? parsedProgress.data
+        ? parsedProgress.data as ProgressState
         : deepClone(DEFAULT_APP_DATA.progress);
     })(),
     brainConversations: Array.isArray(source.brainConversations) ? source.brainConversations : [],
@@ -171,7 +171,7 @@ function recoverAppData(raw: unknown): AppData {
     storageVersion: STORAGE_VERSION,
   };
   const retry = appDataSchema.safeParse(merged);
-  return retry.success ? retry.data : defaults;
+  return retry.success ? retry.data as AppData : defaults;
 }
 
 class AsyncStorageRepository implements NexusRepository {

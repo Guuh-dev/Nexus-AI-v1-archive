@@ -26,6 +26,8 @@
     "android",
     "ios",
     "artifacts",
-    "artifacts/**"
+    "artifacts/**",
+    "utils/attributes.ts",
+    "**/*.before-ci-fix"
   ]
 }

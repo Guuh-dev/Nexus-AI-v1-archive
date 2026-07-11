@@ -38,8 +38,8 @@ export function buildBrainContext(data: AppData): string {
   );
 
   // Attributes
-  const attrs = data.progress.attributes
-    .map((a) => `${a.type}=${a.value}`)
+  const attrs = Object.entries(data.progress.attributes)
+    .map(([name, value]) => `${name}=${value}`)
     .join(", ");
 
   const lines = [
