@@ -5,9 +5,14 @@
     "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@/*": ["./*"]
+      "@/*": [
+        "./*"
+      ]
     },
-    "types": ["node", "vitest/globals"]
+    "types": [
+      "node",
+      "vitest/globals"
+    ]
   },
   "include": [
     "**/*.ts",
@@ -19,6 +24,8 @@
     "node_modules",
     "dist",
     "android",
-    "ios"
+    "ios",
+    "artifacts",
+    "artifacts/**"
   ]
 }
