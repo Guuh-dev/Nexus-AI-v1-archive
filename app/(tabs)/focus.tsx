@@ -1,535 +1,103 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  BackHandler,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  Vibration,
-  View,
-} from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { Card } from "@/components/ui/Card";
+import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { NexusButton } from "@/components/ui/NexusButton";
 import { NexusText } from "@/components/ui/NexusText";
-import { PixelMascot } from "@/components/PixelMascot";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Screen } from "@/components/ui/Screen";
 import { RouteErrorBoundary } from "@/components/ErrorBoundary";
 import { useNexus } from "@/providers/NexusProvider";
-import { focusXpForSeconds } from "@/utils/levels";
-import { createId } from "@/utils/ids";
-import type { FocusMode, FocusRecovery } from "@/types";
-import { radii } from "@/theme/theme";
+import type { FocusMode } from "@/types";
 
 export { RouteErrorBoundary as ErrorBoundary };
 
-type TimerStatus = "idle" | "mode-select" | "running" | "break" | "paused" | "completed";
-
-type FocusModeConfig = {
-  id: FocusMode;
-  label: string;
-  description: string;
-  workMinutes: number;
-  breakMinutes: number;
-  sessions?: number;
-  icon: string;
-};
-
-const MODES: FocusModeConfig[] = [
-  { id: "pomodoro_25_5", label: "Pomodoro", description: "25 min foco · 5 min pausa · clássico e comprovado", workMinutes: 25, breakMinutes: 5, sessions: 4, icon: "◉" },
-  { id: "pomodoro_50_10", label: "Ultra Pomodoro", description: "50 min foco · 10 min pausa · para sessões profundas", workMinutes: 50, breakMinutes: 10, sessions: 2, icon: "◎" },
-  { id: "flow", label: "Modo Flow", description: "Sessão aberta · sem interrupção · sem pausa forçada", workMinutes: 90, breakMinutes: 0, icon: "▶" },
-  { id: "custom", label: "Personalizado", description: "Defina seu próprio tempo de foco", workMinutes: 45, breakMinutes: 10, icon: "⚙" },
+const MODES: Array<{ id: FocusMode; label: string; minutes: number; description: string }> = [
+  { id: "pomodoro", label: "Pomodoro 25/5", minutes: 25, description: "Ritmo clássico e leve" },
+  { id: "profundo", label: "Profundo 50/10", minutes: 50, description: "Trabalho sério sem maratona" },
+  { id: "fluxo", label: "Fluxo livre", minutes: 90, description: "Sem interrupção obrigatória" },
+  { id: "sprint", label: "Sprint curto", minutes: 12, description: "Para furar a inércia" },
+  { id: "personalizado", label: "Personalizado", minutes: 35, description: "Você define o bloco" },
 ];
-
-function formatTime(secs: number): string {
-  const m = Math.floor(Math.abs(secs) / 60).toString().padStart(2, "0");
-  const s = (Math.abs(secs) % 60).toString().padStart(2, "0");
-  return `${m}:${s}`;
-}
-
-function sessionTitle(mode: FocusModeConfig, pomodoroCount: number, sessionNumber: number): string {
-  if (mode.id === "flow") return `Sessão Flow · ${pomodoroCount + 1}ª`;
-  return `${mode.label} · ${pomodoroCount + 1}/${(mode.sessions ?? 1)}`;
-}
+const SOUNDS = ["Nenhum", "Chuva", "Floresta", "Cafeteria", "Ruído marrom", "Ruído branco", "Minimalista"];
 
 export default function FocusScreen() {
-  const params = useLocalSearchParams<{ taskId?: string }>();
-  const { data, colors, finishFocusSession, saveFocusRecovery } = useNexus();
-  const plan = data.activePlan;
-
-  const [status, setStatus] = useState<TimerStatus>("idle");
-  const [selectedMode, setSelectedMode] = useState<FocusModeConfig>(MODES[0]!);
-  const [customMinutes, setCustomMinutes] = useState(45);
-  const [customBreak, setCustomBreak] = useState(10);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | undefined>(params.taskId);
+  const { data, colors, startFocus, pauseFocus, resumeFocus, cancelFocus, completeActiveFocus, updatePreferences } = useNexus();
+  const [mode, setMode] = useState<FocusMode>("profundo");
+  const [customMinutes, setCustomMinutes] = useState("35");
+  const [taskId, setTaskId] = useState(data.activePlan?.tasks.find((task) => !task.completed)?.id ?? "");
   const [intention, setIntention] = useState("");
-  const [elapsed, setElapsed] = useState(0);
-  const [breakElapsed, setBreakElapsed] = useState(0);
-  const [pomodoroCount, setPomodoroCount] = useState(0);
-  const [totalFocusSeconds, setTotalFocusSeconds] = useState(0);
-  const [sessionId] = useState(() => createId("focus"));
-  const [showTaskPicker, setShowTaskPicker] = useState(false);
-  const [showCustom, setShowCustom] = useState(false);
-  const [recoveryPrompt, setRecoveryPrompt] = useState<FocusRecovery | null>(null);
+  const [goal, setGoal] = useState("");
+  const [sound, setSound] = useState("Nenhum");
+  const [reflection, setReflection] = useState("");
+  const [markTask, setMarkTask] = useState(true);
+  const [now, setNow] = useState(Date.now());
 
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const startedAtRef = useRef<string>("");
-
-  const modeConfig = selectedMode.id === "custom"
-    ? { ...selectedMode, workMinutes: customMinutes, breakMinutes: customBreak }
-    : selectedMode;
-
-  const workSeconds = modeConfig.workMinutes * 60;
-  const breakSeconds = modeConfig.breakMinutes * 60;
-  const currentTarget = status === "break" ? breakSeconds : workSeconds;
-  const currentElapsed = status === "break" ? breakElapsed : elapsed;
-  const remaining = Math.max(0, currentTarget - currentElapsed);
-  const progress = currentTarget > 0 ? Math.min(1, currentElapsed / currentTarget) : 0;
-
-  const selectedTask = selectedTaskId ? plan?.tasks.find((t) => t.id === selectedTaskId) : undefined;
-
-  // Check for recovery session on mount
-  useEffect(() => {
-    if (data.focusRecovery) setRecoveryPrompt(data.focusRecovery);
-  }, [data.focusRecovery]);
-
-  // Timer tick
-  useEffect(() => {
-    if (status !== "running" && status !== "break") {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      return;
-    }
-    intervalRef.current = setInterval(() => {
-      if (status === "running") {
-        setElapsed((prev) => {
-          const next = prev + 1;
-          setTotalFocusSeconds((t) => t + 1);
-          // Auto-transition to break when work session ends
-          if (next >= workSeconds && modeConfig.id !== "flow" && breakSeconds > 0) {
-            setStatus("break");
-            setBreakElapsed(0);
-            if (Platform.OS !== "web") Vibration.vibrate([0, 200, 100, 200]);
-          }
-          return next;
-        });
-      } else {
-        setBreakElapsed((prev) => {
-          const next = prev + 1;
-          if (next >= breakSeconds) {
-            setPomodoroCount((c) => c + 1);
-            setElapsed(0);
-            setBreakElapsed(0);
-            setStatus("running");
-            if (Platform.OS !== "web") Vibration.vibrate([0, 400]);
-          }
-          return next;
-        });
-      }
-    }, 1000);
-    return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [status, workSeconds, breakSeconds, modeConfig.id]);
-
-  // BackHandler
-  useEffect(() => {
-    if (Platform.OS !== "android") return;
-    if (status !== "running" && status !== "paused" && status !== "break") return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      handlePause();
-      return true;
-    });
-    return () => sub.remove();
-  }, [status]);
-
-  // Save recovery when running
-  useEffect(() => {
-    if (status !== "running" && status !== "paused" && status !== "break") {
-      saveFocusRecovery(undefined);
-      return;
-    }
-    saveFocusRecovery({
-      sessionId,
-      taskId: selectedTaskId,
-      taskTitle: selectedTask?.title ?? "Sessão de foco",
-      mode: modeConfig.id,
-      intention: intention || undefined,
-      plannedMinutes: modeConfig.workMinutes,
-      pomodoroCount,
-      startedAt: startedAtRef.current,
-      elapsedAtSave: elapsed,
-      status: status === "break" ? "break" : status === "paused" ? "paused" : "running",
-      breakElapsed,
-      savedAt: new Date().toISOString(),
-    });
-  }, [status, elapsed, breakElapsed, pomodoroCount]);
-
-  const handleStart = () => {
-    startedAtRef.current = new Date().toISOString();
-    setElapsed(0);
-    setBreakElapsed(0);
-    setPomodoroCount(0);
-    setTotalFocusSeconds(0);
-    setStatus("running");
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  const selectedMode = MODES.find((item) => item.id === mode) ?? MODES[1]!;
+  const selectedTask = data.activePlan?.tasks.find((task) => task.id === taskId);
+  const active = data.activeFocus;
+  const displayRemaining = useMemo(() => {
+    if (!active) return 0;
+    if (active.status === "paused") return active.remainingSeconds;
+    const anchor = Date.parse(active.resumedAt ?? active.startedAt);
+    const elapsed = Number.isFinite(anchor) ? Math.max(0, Math.floor((now - anchor) / 1000)) : 0;
+    return Math.max(0, active.remainingSeconds - elapsed);
+  }, [active, now]);
+  const finished = Boolean(active && displayRemaining === 0);
+  const format = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  const begin = () => {
+    const minutes = mode === "personalizado" ? Math.max(5, Math.min(240, Number(customMinutes) || 35)) : selectedMode.minutes;
+    const title = selectedTask?.title ?? "Sessão livre";
+    startFocus({ taskId: selectedTask?.id, taskTitle: title, category: selectedTask?.category, mode, intention: intention || `Avançar em ${title}`, measurableGoal: goal || "Terminar um resultado verificável", durationMinutes: minutes });
   };
 
-  const handlePause = () => setStatus((s) => s === "paused" ? "running" : "paused");
-
-  const handleStop = () => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    const xp = focusXpForSeconds(totalFocusSeconds);
-    const session = {
-      id: sessionId,
-      taskId: selectedTaskId,
-      taskTitle: (selectedTask?.title ?? intention) || "Sessão de foco",
-      plannedMinutes: modeConfig.workMinutes,
-      elapsedSeconds: totalFocusSeconds,
-      xp,
-      status: "completed" as const,
-      startedAt: startedAtRef.current || new Date().toISOString(),
-      completedAt: new Date().toISOString(),
-    };
-    finishFocusSession(session, Boolean(selectedTaskId && selectedTask && !selectedTask.completed && totalFocusSeconds >= workSeconds * 0.8));
-    setStatus("completed");
-    saveFocusRecovery(undefined);
-  };
-
-  const handleRestart = () => {
-    setStatus("idle");
-    setElapsed(0);
-    setBreakElapsed(0);
-    setPomodoroCount(0);
-    setTotalFocusSeconds(0);
-  };
-
-  const restoreSession = (recovery: FocusRecovery) => {
-    setSelectedMode(MODES.find((m) => m.id === recovery.mode) ?? MODES[0]!);
-    setSelectedTaskId(recovery.taskId);
-    setIntention(recovery.intention ?? "");
-    setPomodoroCount(recovery.pomodoroCount);
-    setElapsed(recovery.elapsedAtSave);
-    setBreakElapsed(recovery.breakElapsed);
-    // Restore total accumulated focus time so XP and thresholds are correct
-    setTotalFocusSeconds(recovery.elapsedAtSave);
-    startedAtRef.current = recovery.startedAt;
-    setStatus(recovery.status === "break" ? "break" : "paused");
-    setRecoveryPrompt(null);
-  };
-
-  const totalFocusMinutesLogged = Math.floor(data.progress.focusSessions.filter((s) => s.status === "completed").reduce((sum, s) => sum + s.elapsedSeconds, 0) / 60);
-  const todaySessions = data.progress.focusSessions.filter(
-    (s) => s.status === "completed" && s.completedAt.slice(0, 10) === new Date().toISOString().slice(0, 10),
-  );
+  if (active) {
+    const progress = active.durationSeconds ? 1 - displayRemaining / active.durationSeconds : 0;
+    return (
+      <Screen scroll={false}>
+        <View style={styles.activeWrap}>
+          <NexusText variant="mono" color={colors.primarySoft}>FOCUS OS • {active.mode.toUpperCase()}</NexusText>
+          <NexusText variant="display" style={styles.timer}>{format(displayRemaining)}</NexusText>
+          <ProgressBar progress={progress} height={10} color={finished ? colors.success : colors.primary} />
+          <Card style={styles.sessionCard}>
+            <NexusText variant="title">{active.taskTitle}</NexusText>
+            <NexusText secondary>Intenção: {active.intention}</NexusText>
+            <NexusText variant="caption" secondary>Meta: {active.measurableGoal}</NexusText>
+            <View style={styles.metrics}><Metric label="Foco real" value={`${Math.floor((active.totalFocusSeconds + Math.max(0, active.remainingSeconds - displayRemaining)) / 60)}m`} /><Metric label="Interrupções" value={String(active.interruptions)} /><Metric label="Som" value={sound} /></View>
+          </Card>
+          {finished ? (
+            <Card elevated style={styles.finishCard}>
+              <NexusText variant="title">Bloco encerrado. O que aconteceu?</NexusText>
+              <TextInput value={reflection} onChangeText={setReflection} multiline placeholder="Registre o resultado, dificuldade ou próximo passo" placeholderTextColor={colors.textSecondary} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
+              <Pressable onPress={() => setMarkTask((value) => !value)} style={[styles.checkRow, { borderColor: colors.border }]}><View style={[styles.checkbox, { borderColor: markTask ? colors.success : colors.borderStrong, backgroundColor: markTask ? colors.success : "transparent" }]}><NexusText color={markTask ? "#07120B" : colors.text}>{markTask ? "✓" : ""}</NexusText></View><NexusText>Concluir a tarefa associada</NexusText></Pressable>
+              <NexusButton label="Salvar sessão" onPress={() => completeActiveFocus(markTask, reflection)} />
+            </Card>
+          ) : (
+            <View style={styles.controls}>
+              {active.status === "running" ? <NexusButton label="Pausar" icon="Ⅱ" variant="secondary" onPress={pauseFocus} style={styles.flex} /> : <NexusButton label="Retomar" icon="▶" onPress={resumeFocus} style={styles.flex} />}
+              <NexusButton label="Encerrar" variant="danger" onPress={cancelFocus} style={styles.flex} />
+            </View>
+          )}
+          <NexusText variant="caption" secondary style={styles.center}>O timer usa o relógio real e se recupera ao reabrir o app.</NexusText>
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
-      {/* Header */}
-      <View style={styles.header}>
-        <NexusText variant="mono" color={colors.primarySoft}>FOCUS OS</NexusText>
-        <NexusText variant="display">
-          {status === "idle" || status === "mode-select"
-            ? "Centro de foco"
-            : status === "completed"
-              ? "Sessão concluída"
-              : status === "break"
-                ? "Pausa ativa"
-                : status === "paused"
-                  ? "Sessão em pausa"
-                  : sessionTitle(modeConfig, pomodoroCount, 1)}
-        </NexusText>
-      </View>
-
-      {/* Recovery prompt */}
-      {recoveryPrompt && status === "idle" ? (
-        <Card style={[styles.recoveryCard, { borderColor: `${colors.warning}55` }]}>
-          <NexusText variant="mono" color={colors.warning}>SESSÃO INTERROMPIDA DETECTADA</NexusText>
-          <NexusText variant="subtitle">{recoveryPrompt.taskTitle}</NexusText>
-          <NexusText secondary variant="caption">
-            {recoveryPrompt.mode.replace(/_/g, " ")} · {formatTime(recoveryPrompt.elapsedAtSave)} registrados
-          </NexusText>
-          <View style={styles.recoveryActions}>
-            <NexusButton label="Retomar sessão" onPress={() => restoreSession(recoveryPrompt)} style={styles.flex} />
-            <NexusButton label="Descartar" variant="ghost" onPress={() => { setRecoveryPrompt(null); saveFocusRecovery(undefined); }} style={styles.flex} />
-          </View>
-        </Card>
-      ) : null}
-
-      {/* IDLE / MODE SELECT */}
-      {(status === "idle" || status === "mode-select") ? (
-        <>
-          {/* Mode selection */}
-          <View style={styles.section}>
-            <NexusText variant="title">Escolha o modo</NexusText>
-            <View style={styles.modeGrid}>
-              {MODES.map((mode) => (
-                <Pressable
-                  key={mode.id}
-                  onPress={() => { setSelectedMode(mode as FocusModeConfig); if (mode.id === "custom") setShowCustom(true); }}
-                  style={[
-                    styles.modeCard,
-                    {
-                      backgroundColor: selectedMode.id === mode.id ? `${colors.primary}15` : colors.surface,
-                      borderColor: selectedMode.id === mode.id ? colors.primary : colors.border,
-                    },
-                  ]}
-                >
-                  <View style={[styles.modeIcon, { backgroundColor: `${colors.primary}10` }]}>
-                    <NexusText color={colors.primarySoft}>{mode.icon}</NexusText>
-                  </View>
-                  <NexusText variant="subtitle">{mode.label}</NexusText>
-                  <NexusText variant="caption" secondary>{mode.description}</NexusText>
-                  <NexusText variant="mono" color={colors.primarySoft}>{mode.workMinutes} min</NexusText>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-
-          {/* Custom mode config */}
-          {showCustom || selectedMode.id === "custom" ? (
-            <Card style={styles.section}>
-              <NexusText variant="title">Configurar modo personalizado</NexusText>
-              <View style={styles.customRow}>
-                <View style={styles.flex}>
-                  <NexusText variant="caption" secondary>Tempo de foco (min)</NexusText>
-                  <TextInput
-                    keyboardType="number-pad"
-                    value={String(customMinutes)}
-                    onChangeText={(v) => setCustomMinutes(Math.min(240, Math.max(5, parseInt(v) || 5)))}
-                    style={[styles.numInput, { color: colors.text, backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}
-                    maxLength={3}
-                  />
-                </View>
-                <View style={styles.flex}>
-                  <NexusText variant="caption" secondary>Pausa (min)</NexusText>
-                  <TextInput
-                    keyboardType="number-pad"
-                    value={String(customBreak)}
-                    onChangeText={(v) => setCustomBreak(Math.min(60, Math.max(0, parseInt(v) || 0)))}
-                    style={[styles.numInput, { color: colors.text, backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}
-                    maxLength={2}
-                  />
-                </View>
-              </View>
-            </Card>
-          ) : null}
-
-          {/* Task picker */}
-          <Card style={styles.section}>
-            <View style={styles.taskRow}>
-              <View style={styles.flex}>
-                <NexusText variant="subtitle">Tarefa vinculada</NexusText>
-                <NexusText variant="caption" secondary>
-                  {selectedTask ? selectedTask.title : "Nenhuma — sessão livre"}
-                </NexusText>
-              </View>
-              <NexusButton label={selectedTaskId ? "Trocar" : "Selecionar"} variant="secondary" compact onPress={() => setShowTaskPicker(true)} />
-            </View>
-          </Card>
-
-          {/* Intention input */}
-          <Card style={styles.section}>
-            <NexusText variant="subtitle">Intenção da sessão</NexusText>
-            <NexusText variant="caption" secondary>O que você vai concluir nesta sessão?</NexusText>
-            <TextInput
-              value={intention}
-              onChangeText={setIntention}
-              placeholder="Ex: Finalizar o relatório mensal..."
-              placeholderTextColor={colors.textSecondary}
-              style={[styles.intentInput, { color: colors.text, backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}
-              maxLength={200}
-            />
-          </Card>
-
-          <NexusButton label="▶  Iniciar sessão" onPress={handleStart} fullWidth style={styles.startBtn} />
-
-          {/* Today's stats */}
-          <Card style={styles.statsCard}>
-            <NexusText variant="mono" color={colors.primarySoft}>HOJE</NexusText>
-            <View style={styles.statsRow}>
-              <Stat value={String(todaySessions.length)} label="Sessões" />
-              <Stat value={`${Math.floor(todaySessions.reduce((s, sess) => s + sess.elapsedSeconds, 0) / 60)}m`} label="Foco" />
-              <Stat value={String(todaySessions.reduce((s, sess) => s + sess.xp, 0))} label="XP" />
-            </View>
-            <NexusText variant="caption" secondary>Total acumulado: {totalFocusMinutesLogged} min</NexusText>
-          </Card>
-
-          {/* Session history */}
-          {data.progress.focusSessions.length > 0 ? (
-            <Card style={styles.section}>
-              <NexusText variant="mono" color={colors.primarySoft}>HISTÓRICO RECENTE</NexusText>
-              {data.progress.focusSessions.slice(-5).reverse().map((s) => (
-                <View key={s.id} style={[styles.historyRow, { borderTopColor: colors.border }]}>
-                  <View style={styles.flex}>
-                    <NexusText variant="caption" numberOfLines={1}>{s.taskTitle}</NexusText>
-                    <NexusText variant="caption" secondary>{new Date(s.completedAt).toLocaleDateString("pt-BR")}</NexusText>
-                  </View>
-                  <NexusText variant="caption" color={s.status === "completed" ? colors.success : colors.textSecondary}>
-                    {Math.floor(s.elapsedSeconds / 60)}m · +{s.xp} XP
-                  </NexusText>
-                </View>
-              ))}
-            </Card>
-          ) : null}
-        </>
-      ) : null}
-
-      {/* RUNNING / PAUSED / BREAK */}
-      {(status === "running" || status === "paused" || status === "break") ? (
-        <View style={styles.timerSection}>
-          <PixelMascot
-            state={status === "paused" ? "warning" : status === "break" ? "celebrating" : "thinking"}
-            size={88}
-          />
-
-          {status === "break" ? (
-            <View style={[styles.breakBadge, { backgroundColor: `${colors.success}20`, borderColor: `${colors.success}44` }]}>
-              <NexusText color={colors.success}>Pausa · {pomodoroCount + 1}ª pomodoro completo</NexusText>
-            </View>
-          ) : null}
-
-          <NexusText variant="display" style={styles.timerDisplay} color={status === "break" ? colors.success : undefined}>
-            {formatTime(remaining)}
-          </NexusText>
-
-          {intention ? (
-            <NexusText secondary style={styles.center}>"{intention}"</NexusText>
-          ) : null}
-
-          {selectedTask ? (
-            <View style={[styles.taskBadge, { backgroundColor: `${colors.primary}15` }]}>
-              <NexusText variant="caption" color={colors.primarySoft} numberOfLines={1}>{selectedTask.title}</NexusText>
-            </View>
-          ) : null}
-
-          <ProgressBar
-            progress={progress}
-            color={status === "break" ? colors.success : colors.primary}
-            height={10}
-            style={{ marginVertical: 10 }}
-          />
-
-          <View style={styles.timerActions}>
-            <NexusButton
-              label={status === "paused" ? "▶ Retomar" : "⏸ Pausar"}
-              onPress={handlePause}
-              variant="secondary"
-              style={styles.flex}
-            />
-            <NexusButton label="■ Finalizar" onPress={handleStop} variant="danger" style={styles.flex} />
-          </View>
-
-          {/* Pomodoro progress dots */}
-          {modeConfig.sessions && modeConfig.sessions > 1 ? (
-            <View style={styles.pomoDots}>
-              {Array.from({ length: modeConfig.sessions }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.pomoDot,
-                    { backgroundColor: i < pomodoroCount ? colors.success : i === pomodoroCount ? colors.primary : colors.surfaceAlt },
-                  ]}
-                />
-              ))}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-
-      {/* COMPLETED */}
-      {status === "completed" ? (
-        <View style={styles.completedSection}>
-          <PixelMascot state="celebrating" size={96} />
-          <NexusText variant="display" color={colors.success}>Sessão concluída</NexusText>
-          <View style={[styles.summaryCard, { backgroundColor: `${colors.success}0E`, borderColor: `${colors.success}44` }]}>
-            <NexusText variant="mono" color={colors.success}>RESUMO</NexusText>
-            <View style={styles.statsRow}>
-              <Stat value={formatTime(totalFocusSeconds)} label="Duração" />
-              <Stat value={String(pomodoroCount + (elapsed > 0 ? 1 : 0))} label="Ciclos" />
-              <Stat value={`+${focusXpForSeconds(totalFocusSeconds)}`} label="XP" />
-            </View>
-          </View>
-          {intention ? (
-            <NexusText secondary style={styles.center}>Intenção: "{intention}"</NexusText>
-          ) : null}
-          <View style={styles.completedActions}>
-            <NexusButton label="Nova sessão" onPress={handleRestart} style={styles.flex} />
-            <NexusButton label="Ir para hoje" variant="secondary" onPress={() => router.push("/(tabs)/today")} style={styles.flex} />
-          </View>
-        </View>
-      ) : null}
-
-      {/* Task picker modal */}
-      <Modal visible={showTaskPicker} transparent animationType="slide" onRequestClose={() => setShowTaskPicker(false)}>
-        <View style={styles.pickerOverlay}>
-          <Pressable style={styles.pickerBackdrop} onPress={() => setShowTaskPicker(false)} />
-          <View style={[styles.pickerSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <NexusText variant="title">Vincular tarefa</NexusText>
-            <Pressable
-              onPress={() => { setSelectedTaskId(undefined); setShowTaskPicker(false); }}
-              style={[styles.pickerItem, { borderColor: colors.border }]}
-            >
-              <NexusText secondary>Sessão livre (sem vínculo)</NexusText>
-            </Pressable>
-            {plan?.tasks.filter((t) => !t.completed).map((task) => (
-              <Pressable
-                key={task.id}
-                onPress={() => { setSelectedTaskId(task.id); setShowTaskPicker(false); }}
-                style={[styles.pickerItem, { borderColor: colors.border, backgroundColor: selectedTaskId === task.id ? `${colors.primary}10` : "transparent" }]}
-              >
-                <NexusText>{task.title}</NexusText>
-                <NexusText variant="caption" secondary>{task.estimatedMinutes} min · +{task.xp} XP</NexusText>
-              </Pressable>
-            ))}
-            <NexusButton label="Fechar" variant="ghost" onPress={() => setShowTaskPicker(false)} fullWidth />
-          </View>
-        </View>
-      </Modal>
+      <View style={styles.header}><NexusText variant="mono" color={colors.primarySoft}>FOCUS OS</NexusText><NexusText variant="display">Entre com intenção. Saia com prova.</NexusText><NexusText secondary>Escolha o ritmo, ligue a sessão a uma tarefa e defina o resultado antes de começar.</NexusText></View>
+      <View style={styles.section}><NexusText variant="title">Modo</NexusText><View style={styles.modeGrid}>{MODES.map((item) => <Pressable key={item.id} onPress={() => setMode(item.id)} style={[styles.modeCard, { backgroundColor: mode === item.id ? `${colors.primary}20` : colors.surface, borderColor: mode === item.id ? colors.primary : colors.border }]}><NexusText variant="subtitle">{item.label}</NexusText><NexusText variant="caption" secondary>{item.description}</NexusText></Pressable>)}</View></View>
+      {mode === "personalizado" ? <Card><NexusText variant="caption" secondary>Duração em minutos</NexusText><TextInput value={customMinutes} onChangeText={setCustomMinutes} keyboardType="number-pad" maxLength={3} style={[styles.singleInput, { color: colors.text, borderColor: colors.border }]} /></Card> : null}
+      <View style={styles.section}><NexusText variant="title">Associar à tarefa</NexusText><View style={styles.chips}><ChoiceChip label="Sessão livre" selected={!taskId} onPress={() => setTaskId("")} />{data.activePlan?.tasks.filter((task) => !task.completed).map((task) => <ChoiceChip key={task.id} label={task.title} selected={taskId === task.id} onPress={() => setTaskId(task.id)} />)}</View></View>
+      <Card style={styles.form}><NexusText variant="caption" secondary>Intenção da sessão</NexusText><TextInput value={intention} onChangeText={setIntention} placeholder="Ex.: terminar a página inicial" placeholderTextColor={colors.textSecondary} style={[styles.singleInput, { color: colors.text, borderColor: colors.border }]} /><NexusText variant="caption" secondary>Objetivo mensurável</NexusText><TextInput value={goal} onChangeText={setGoal} placeholder="Ex.: publicar e testar em 2 telas" placeholderTextColor={colors.textSecondary} style={[styles.singleInput, { color: colors.text, borderColor: colors.border }]} /></Card>
+      <View style={styles.section}><View style={styles.rowBetween}><NexusText variant="title">Ambiente</NexusText><Pressable onPress={() => updatePreferences({ ambientSoundsEnabled: !data.preferences.ambientSoundsEnabled })}><NexusText color={data.preferences.ambientSoundsEnabled ? colors.success : colors.textSecondary}>{data.preferences.ambientSoundsEnabled ? "Biblioteca ligada" : "Biblioteca desligada"}</NexusText></Pressable></View>{data.preferences.ambientSoundsEnabled ? <View style={styles.chips}>{SOUNDS.map((item) => <ChoiceChip key={item} label={item} selected={sound === item} onPress={() => setSound(item)} />)}</View> : <NexusText variant="caption" secondary>Os sons são opcionais e ficam isolados do funcionamento principal.</NexusText>}</View>
+      <NexusButton label={`Começar ${mode === "personalizado" ? customMinutes : selectedMode.minutes} min`} icon="◎" onPress={begin} fullWidth />
+      <View style={styles.section}><NexusText variant="title">Histórico recente</NexusText>{data.progress.focusSessions.slice(-5).reverse().map((session) => <Card key={session.id} style={styles.historyRow}><View style={styles.flex}><NexusText variant="subtitle">{session.taskTitle}</NexusText><NexusText variant="caption" secondary>{Math.floor((session.totalFocusSeconds ?? session.elapsedSeconds) / 60)} min • {session.mode ?? "foco"}</NexusText></View><NexusText color={colors.primarySoft}>+{session.xp} XP</NexusText></Card>)}</View>
     </Screen>
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
-  const { colors } = useNexus();
-  return (
-    <View style={{ alignItems: "center", gap: 4 }}>
-      <NexusText variant="title">{value}</NexusText>
-      <NexusText variant="caption" secondary>{label}</NexusText>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  center: { textAlign: "center" },
-  header: { gap: 4, marginBottom: 20 },
-  section: { marginBottom: 14 },
-  modeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 },
-  modeCard: { width: "48%", flexGrow: 1, borderRadius: radii.large, borderWidth: 1, padding: 13, gap: 7 },
-  modeIcon: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  customRow: { flexDirection: "row", gap: 14, marginTop: 10 },
-  numInput: { borderRadius: radii.medium, borderWidth: 1, padding: 12, fontSize: 20, fontWeight: "700", textAlign: "center", marginTop: 6 },
-  taskRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  intentInput: { borderRadius: radii.medium, borderWidth: 1, padding: 12, fontSize: 15, marginTop: 8, minHeight: 60 },
-  startBtn: { marginBottom: 14 },
-  statsCard: { gap: 12, marginBottom: 14 },
-  statsRow: { flexDirection: "row", justifyContent: "space-around", gap: 12 },
-  historyRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 10, marginTop: 10, borderTopWidth: 1 },
-  timerSection: { flex: 1, alignItems: "center", gap: 20, paddingTop: 20 },
-  breakBadge: { borderRadius: radii.pill, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 7 },
-  timerDisplay: { fontSize: 88, lineHeight: 96, fontWeight: "800", letterSpacing: -4, textAlign: "center" },
-  taskBadge: { borderRadius: radii.pill, paddingHorizontal: 16, paddingVertical: 8, maxWidth: "90%" },
-  timerActions: { flexDirection: "row", gap: 12, width: "100%", marginTop: 8 },
-  pomoDots: { flexDirection: "row", gap: 10, marginTop: 4 },
-  pomoDot: { width: 14, height: 14, borderRadius: 7 },
-  completedSection: { flex: 1, alignItems: "center", gap: 20, paddingTop: 20 },
-  summaryCard: { width: "100%", borderRadius: radii.large, borderWidth: 1, padding: 18, gap: 14 },
-  completedActions: { flexDirection: "row", gap: 12, width: "100%", marginTop: 8 },
-  pickerOverlay: { flex: 1, justifyContent: "flex-end" },
-  pickerBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.6)" },
-  pickerSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderTopWidth: 1, borderLeftWidth: 1, borderRightWidth: 1, padding: 22, gap: 12, paddingBottom: 40 },
-  pickerItem: { borderBottomWidth: 1, paddingVertical: 14, gap: 3 },
-  recoveryCard: { marginBottom: 16, borderWidth: 1, gap: 10 },
-  recoveryActions: { flexDirection: "row", gap: 10 },
-});
+function Metric({ label, value }: { label: string; value: string }) { return <View style={styles.metric}><NexusText variant="subtitle">{value}</NexusText><NexusText variant="caption" secondary>{label}</NexusText></View>; }
+const styles = StyleSheet.create({ flex: { flex: 1 }, header: { gap: 9 }, section: { marginTop: 24, gap: 12 }, modeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9 }, modeCard: { width: "48%", minHeight: 92, flexGrow: 1, borderWidth: 1, borderRadius: 18, padding: 13, gap: 6 }, chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, form: { gap: 10 }, singleInput: { minHeight: 48, borderWidth: 1, borderRadius: 14, paddingHorizontal: 13, fontSize: 16 }, activeWrap: { flex: 1, justifyContent: "center", gap: 20 }, timer: { fontSize: 74, lineHeight: 82, textAlign: "center", fontVariant: ["tabular-nums"] }, sessionCard: { gap: 10 }, metrics: { flexDirection: "row", gap: 8 }, metric: { flex: 1, alignItems: "center", gap: 3 }, controls: { flexDirection: "row", gap: 10 }, center: { textAlign: "center" }, finishCard: { gap: 12 }, input: { minHeight: 100, borderWidth: 1, borderRadius: 14, padding: 12, textAlignVertical: "top" }, checkRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12 }, checkbox: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, alignItems: "center", justifyContent: "center" }, rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }, historyRow: { flexDirection: "row", alignItems: "center", gap: 12 } });

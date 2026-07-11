@@ -1,7 +1,1 @@
-const NexusWidgetModule = {
-  async updateWidget(): Promise<void> {
-    // Android home-screen widgets do not exist on web.
-  },
-};
-
-export default NexusWidgetModule;
+export default { async updateWidget(_payload: string): Promise<void> {}, async consumeActions(): Promise<string> { return "[]"; } };

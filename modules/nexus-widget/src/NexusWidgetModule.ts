@@ -1,7 +1,3 @@
-import { NativeModule, requireNativeModule } from "expo";
-
-declare class NexusWidgetModule extends NativeModule {
-  updateWidget(payload: string): Promise<void>;
-}
-
-export default requireNativeModule<NexusWidgetModule>("NexusWidget");
+import { requireNativeModule } from "expo-modules-core";
+type NativeNexusWidget = { updateWidget(payload: string): Promise<void>; consumeActions(): Promise<string> };
+export default requireNativeModule<NativeNexusWidget>("NexusWidget");
