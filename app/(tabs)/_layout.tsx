@@ -7,7 +7,8 @@ import { useNexus } from "@/providers/NexusProvider";
 
 export { RouteErrorBoundary as ErrorBoundary };
 
-const icons = { today: "◆", focus: "◎", progress: "▥", profile: "●" } as const;
+const icons = { today: "◆", focus: "◎", progress: "▥", nexus: "⬡", profile: "●" } as const;
+const labels = { today: "Hoje", focus: "Foco", progress: "Progresso", nexus: "Nexus", profile: "Perfil" } as const;
 
 export default function TabsLayout() {
   const { data, colors, ready } = useNexus();
@@ -31,18 +32,21 @@ export default function TabsLayout() {
           borderTopColor: colors.border,
           borderTopWidth: StyleSheet.hairlineWidth,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: "600" },
         tabBarIcon: ({ focused, color }) => (
           <View style={[styles.icon, focused && { backgroundColor: `${colors.primary}20` }]}>
-            <NexusText color={String(color)} variant="caption">{icons[route.name as keyof typeof icons] ?? "•"}</NexusText>
+            <NexusText color={String(color)} variant="caption">
+              {icons[route.name as keyof typeof icons] ?? "•"}
+            </NexusText>
           </View>
         ),
       })}
     >
-      <Tabs.Screen name="today" options={{ title: "Hoje" }} />
-      <Tabs.Screen name="focus" options={{ title: "Foco" }} />
-      <Tabs.Screen name="progress" options={{ title: "Progresso" }} />
-      <Tabs.Screen name="profile" options={{ title: "Perfil" }} />
+      <Tabs.Screen name="today" options={{ title: labels.today }} />
+      <Tabs.Screen name="focus" options={{ title: labels.focus }} />
+      <Tabs.Screen name="progress" options={{ title: labels.progress }} />
+      <Tabs.Screen name="nexus" options={{ title: labels.nexus }} />
+      <Tabs.Screen name="profile" options={{ title: labels.profile }} />
     </Tabs>
   );
 }

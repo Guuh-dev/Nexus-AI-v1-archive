@@ -4,24 +4,27 @@ import { getColors } from "@/theme/theme";
 
 function createPayload(data: AppData): WidgetPayload | null {
   if (!data.activePlan) return null;
-  const visibleTasks = data.activePlan.tasks.slice(0, data.preferences.widget.taskCount);
+  const widget = data.preferences.widget;
+  const visibleTasks = data.activePlan.tasks.slice(0, widget.taskCount);
   return {
     date: data.activePlan.date,
-    mainMission: data.preferences.widget.privacyMode ? "Missão protegida" : data.activePlan.mainMission.title,
+    mainMission: widget.privacyMode ? "Missão protegida" : data.activePlan.mainMission.title,
     tasks: visibleTasks.map((task) => ({
       id: task.id,
-      title: data.preferences.widget.privacyMode ? "Tarefa privada" : task.title,
+      title: widget.privacyMode ? "Tarefa privada" : task.title,
       completed: task.completed,
     })),
     completedCount: data.activePlan.tasks.filter((task) => task.completed).length,
     totalCount: data.activePlan.tasks.length,
     streak: data.progress.currentStreak,
     appearance: {
-      background: data.preferences.widget.background,
-      showMascot: data.preferences.widget.showMascot,
-      showMission: data.preferences.widget.showMission,
-      showStreak: data.preferences.widget.showStreak,
-      progressStyle: data.preferences.widget.progressStyle,
+      background: widget.background,
+      style: widget.style ?? "solid",
+      size: widget.size ?? "4x2",
+      showMascot: widget.showMascot,
+      showMission: widget.showMission,
+      showStreak: widget.showStreak,
+      progressShape: widget.progressShape ?? "bar",
       accentColor: getColors(data.preferences).primary,
     },
   };

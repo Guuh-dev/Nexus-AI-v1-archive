@@ -9,7 +9,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import * as Haptics from "expo-haptics";
-import { DEFAULT_APP_DATA } from "@/constants/defaults";
+import { DEFAULT_APP_DATA, DEFAULT_COMMAND_CENTER, MAIN_MISSION_XP } from "@/constants/defaults";
 import { archivePlan, carryOverTasks, rolloverIfNeeded } from "@/features/planning/rollover";
 import { addTask, deleteTask, postponeTask, toggleMainMission, toggleTaskCompletion, updateTask } from "@/features/tasks/task.logic";
 import { profileSchema } from "@/schemas/profile.schema";
@@ -19,17 +19,29 @@ import { updateAndroidWidget } from "@/services/widget.service";
 import { getColors, type NexusColors } from "@/theme/theme";
 import type {
   AppData,
+  AttributeType,
+  BrainConversation,
+  BrainMessage,
   Category,
+  Challenge,
+  CommandCenterConfig,
+  CosmeticReward,
+  FocusRecovery,
   FocusSession,
+  MascotEvolution,
   OnboardingDraft,
   Preferences,
   Priority,
   Profile,
+  ProfessorMessage,
+  ProfessorState,
   Task,
+  WeeklyReview,
 } from "@/types";
 import { localDateKey } from "@/utils/dates";
 import { createId } from "@/utils/ids";
 import { normalizeHexColor } from "@/utils/text";
+import { calculateMascotEvolution, ensureAllAttributes, generateDailyChallenges, unlockCosmetics, updateAttributes } from "@/utils/attributes";
 
 const LOADING_STAGES = [
   "Entendendo sua missão...",
@@ -67,6 +79,24 @@ type NexusContextValue = {
   updateProfile: (patch: Partial<Profile>) => boolean;
   updatePreferences: (patch: Omit<Partial<Preferences>, "widget"> & { widget?: Partial<Preferences["widget"]> }) => void;
   finishFocusSession: (session: FocusSession, markTaskComplete: boolean) => void;
+  // Feature 7: Focus OS recovery
+  saveFocusRecovery: (recovery: FocusRecovery | undefined) => void;
+  // Feature 1: Nexus Brain
+  addBrainMessage: (message: Omit<BrainMessage, "id" | "createdAt">) => void;
+  updateBrainMemory: (snapshot: string) => void;
+  clearBrain: () => void;
+  // Feature 5: Weekly Review
+  saveWeeklyReview: (review: WeeklyReview) => void;
+  // Feature 4: Command Center
+  updateCommandCenter: (patch: Partial<CommandCenterConfig>) => void;
+  // Feature 6: Deep Progression
+  updateChallenges: (challenges: Challenge[]) => void;
+  equipCosmetic: (id: string, equip: boolean) => void;
+  // Professor & Roadmap
+  updateProfessor: (patch: Partial<ProfessorState>) => void;
+  addProfessorMessage: (message: Omit<ProfessorMessage, "id" | "createdAt">) => void;
+  completeRoadmapStage: (stageId: string) => void;
+  // General
   resetToday: () => void;
   resetAll: () => Promise<void>;
   clearTemporary: () => Promise<void>;
@@ -91,14 +121,37 @@ function unlockAchievements(data: AppData): AppData {
   const candidates = [
     completedTasks >= 1 ? { id: "first-task", title: "Primeiro movimento", description: "Concluiu a primeira tarefa.", icon: "◆" } : null,
     completedTasks >= 10 ? { id: "ten-tasks", title: "Executor em formação", description: "Concluiu 10 tarefas.", icon: "⚡" } : null,
+    completedTasks >= 50 ? { id: "fifty-tasks", title: "Máquina de execução", description: "Concluiu 50 tarefas.", icon: "★" } : null,
     focusMinutes >= 25 ? { id: "focus-25", title: "Foco travado", description: "Completou 25 minutos de foco.", icon: "◉" } : null,
+    focusMinutes >= 300 ? { id: "focus-300", title: "Hiperfoco", description: "Completou 5 horas de foco.", icon: "◉◉" } : null,
     data.progress.currentStreak >= 3 ? { id: "streak-3", title: "Sequência iniciada", description: "Manteve três dias produtivos.", icon: "♨" } : null,
+    data.progress.currentStreak >= 7 ? { id: "streak-7", title: "Semana completa", description: "7 dias consecutivos.", icon: "♨♨" } : null,
+    data.progress.currentStreak >= 30 ? { id: "streak-30", title: "Mês invicto", description: "30 dias consecutivos.", icon: "♨♨♨" } : null,
+    data.progress.totalXp >= 500 ? { id: "xp-500", title: "Quinhentos XP", description: "Acumulou 500 XP.", icon: "◆" } : null,
+    data.progress.totalXp >= 2000 ? { id: "xp-2000", title: "Dois mil XP", description: "Acumulou 2000 XP.", icon: "◆◆" } : null,
   ].filter((candidate): candidate is NonNullable<typeof candidate> => Boolean(candidate));
   const additions = candidates
     .filter((candidate) => !existing.has(candidate.id))
     .map((candidate) => ({ ...candidate, unlockedAt: new Date().toISOString() }));
   if (additions.length === 0) return data;
   return { ...data, progress: { ...data.progress, achievements: [...data.progress.achievements, ...additions] } };
+}
+
+function applyDeepProgression(data: AppData, event: Parameters<typeof updateAttributes>[1]): AppData {
+  const attrs = ensureAllAttributes(data.progress.attributes ?? []);
+  const updatedAttrs = updateAttributes(attrs, event);
+  const newEvolution: MascotEvolution = calculateMascotEvolution(data.progress.totalXp);
+  const newCosmetics = unlockCosmetics({ ...data, progress: { ...data.progress, attributes: updatedAttrs } });
+
+  return {
+    ...data,
+    progress: {
+      ...data.progress,
+      attributes: updatedAttrs,
+      mascotEvolution: newEvolution,
+      cosmeticRewards: newCosmetics.length > 0 ? newCosmetics : (data.progress.cosmeticRewards ?? []),
+    },
+  };
 }
 
 export function NexusProvider({ children }: PropsWithChildren) {
@@ -138,11 +191,20 @@ export function NexusProvider({ children }: PropsWithChildren) {
     void nexusRepository.load().then((loaded) => {
       if (!mounted) return;
       const rollover = rolloverIfNeeded(loaded);
-      dataRef.current = rollover.data;
-      setData(rollover.data);
+      // Refresh daily challenges on load
+      const withChallenges = {
+        ...rollover.data,
+        progress: {
+          ...rollover.data.progress,
+          attributes: ensureAllAttributes(rollover.data.progress.attributes ?? []),
+          challenges: generateDailyChallenges(rollover.data),
+        },
+      };
+      dataRef.current = withChallenges;
+      setData(withChallenges);
       setReady(true);
       if (rollover.rolledOver) {
-        persist(rollover.data);
+        persist(withChallenges);
         showToast("Novo dia detectado. Sua missão foi preparada sem duplicar tarefas.");
       }
     });
@@ -206,14 +268,14 @@ export function NexusProvider({ children }: PropsWithChildren) {
           ? [...latest.history, archivePlan(latest, latest.activePlan)].slice(-3660)
           : latest.history;
       const next: AppData = {
-          ...latest,
-          profile,
-          onboardingDraft: {},
-          onboardingCompleted: true,
-          activePlan: response.plan,
-          history,
-          lastGeneratedDate: date,
-          lastAiAttemptDate: date,
+        ...latest,
+        profile,
+        onboardingDraft: {},
+        onboardingCompleted: true,
+        activePlan: response.plan,
+        history,
+        lastGeneratedDate: date,
+        lastAiAttemptDate: date,
       };
       dataRef.current = next;
       setData(next);
@@ -280,7 +342,10 @@ export function NexusProvider({ children }: PropsWithChildren) {
 
   const handleTaskToggle = useCallback((taskId: string) => {
     const completed = !dataRef.current.activePlan?.tasks.find((task) => task.id === taskId)?.completed;
-    commit((current) => toggleTaskCompletion(current, taskId), completed ? "Tarefa concluída. XP garantido." : "Tarefa reaberta e XP ajustado.");
+    commit((current) => {
+      const next = toggleTaskCompletion(current, taskId);
+      return completed ? applyDeepProgression(next, "taskCompleted") : next;
+    }, completed ? "Tarefa concluída. XP garantido." : "Tarefa reaberta e XP ajustado.");
     if (data.preferences.haptics) {
       void Haptics.impactAsync(completed ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     }
@@ -288,7 +353,10 @@ export function NexusProvider({ children }: PropsWithChildren) {
 
   const handleMissionToggle = useCallback(() => {
     const completed = !dataRef.current.activePlan?.mainMission.completed;
-    commit(toggleMainMission, completed ? "Missão principal concluída. +75 XP." : "Missão principal reaberta.");
+    commit((current) => {
+      const next = toggleMainMission(current);
+      return completed ? applyDeepProgression(next, "missionCompleted") : next;
+    }, completed ? `Missão principal concluída. +${MAIN_MISSION_XP} XP.` : "Missão principal reaberta.");
     if (data.preferences.haptics) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
   }, [commit, data.preferences.haptics]);
 
@@ -334,8 +402,170 @@ export function NexusProvider({ children }: PropsWithChildren) {
       };
       const task = session.taskId ? next.activePlan?.tasks.find((item) => item.id === session.taskId) : undefined;
       if (markTaskComplete && task && !task.completed) next = toggleTaskCompletion(next, task.id);
+      // Apply focus attribute progression
+      next = applyDeepProgression(next, "focusSession");
+      // Clear focus recovery after successful session
+      next = { ...next, focusRecovery: undefined };
       return next;
     }, `Sessão salva. +${session.xp} XP de foco.`);
+  }, [commit]);
+
+  // Feature 7: Focus OS session recovery
+  const saveFocusRecovery = useCallback((recovery: FocusRecovery | undefined) => {
+    commit((current) => ({ ...current, focusRecovery: recovery }));
+  }, [commit]);
+
+  // Feature 1: Nexus Brain
+  const addBrainMessage = useCallback((message: Omit<BrainMessage, "id" | "createdAt">) => {
+    commit((current) => {
+      const newMsg: BrainMessage = {
+        ...message,
+        id: createId("brain-msg"),
+        createdAt: new Date().toISOString(),
+      };
+      const prevMessages = current.brain?.messages ?? [];
+      // Keep last 100 messages to avoid storage bloat
+      const messages = [...prevMessages, newMsg].slice(-100);
+      const brain: BrainConversation = {
+        messages,
+        memorySnapshot: current.brain?.memorySnapshot,
+        lastUpdatedAt: new Date().toISOString(),
+      };
+      return { ...current, brain };
+    });
+  }, [commit]);
+
+  const updateBrainMemory = useCallback((snapshot: string) => {
+    commit((current) => ({
+      ...current,
+      brain: {
+        messages: current.brain?.messages ?? [],
+        memorySnapshot: snapshot.slice(0, 2000),
+        lastUpdatedAt: new Date().toISOString(),
+      },
+    }));
+  }, [commit]);
+
+  const clearBrain = useCallback(() => {
+    commit((current) => ({ ...current, brain: undefined }));
+  }, [commit]);
+
+  // Feature 5: Weekly Review
+  const saveWeeklyReview = useCallback((review: WeeklyReview) => {
+    commit((current) => {
+      const reviews = [...(current.progress.weeklyReviews ?? []), review].slice(-52);
+      return { ...current, progress: { ...current.progress, weeklyReviews: reviews } };
+    });
+  }, [commit]);
+
+  // Feature 4: Command Center
+  const updateCommandCenter = useCallback((patch: Partial<CommandCenterConfig>) => {
+    commit((current) => ({
+      ...current,
+      commandCenter: { ...DEFAULT_COMMAND_CENTER, ...(current.commandCenter ?? {}), ...patch },
+    }));
+  }, [commit]);
+
+  // Feature 6: Deep Progression
+  const updateChallenges = useCallback((challenges: Challenge[]) => {
+    commit((current) => ({
+      ...current,
+      progress: { ...current.progress, challenges },
+    }));
+  }, [commit]);
+
+  // Professor & Roadmap
+  const updateProfessor = useCallback((patch: Partial<ProfessorState>) => {
+    commit((current) => ({
+      ...current,
+      professor: {
+        ...(current.professor ?? {
+          hasInteracted: false,
+          wantsRoadmap: false,
+          conversations: [],
+          preferVariety: false,
+        }),
+        ...patch,
+        lastInteractionAt: new Date().toISOString(),
+      },
+    }));
+  }, [commit]);
+
+  const addProfessorMessage = useCallback((message: Omit<ProfessorMessage, "id" | "createdAt">) => {
+    commit((current) => {
+      const newMsg: ProfessorMessage = {
+        ...message,
+        id: createId("prof-msg"),
+        createdAt: new Date().toISOString(),
+      };
+      const prev = current.professor?.conversations ?? [];
+      const conversations = [...prev, newMsg].slice(-200);
+      return {
+        ...current,
+        professor: {
+          ...(current.professor ?? {
+            hasInteracted: false,
+            wantsRoadmap: false,
+            conversations: [],
+            preferVariety: false,
+          }),
+          conversations,
+          lastInteractionAt: new Date().toISOString(),
+        },
+      };
+    });
+  }, [commit]);
+
+  const completeRoadmapStage = useCallback((stageId: string) => {
+    commit((current) => {
+      const roadmap = current.professor?.roadmap;
+      if (!roadmap) return current;
+      const stages = roadmap.stages.map((s) =>
+        s.id === stageId ? { ...s, completed: true, completedAt: new Date().toISOString() } : s,
+      );
+      const nextIncomplete = stages.findIndex((s) => !s.completed);
+      const currentStageIndex = nextIncomplete === -1 ? stages.length - 1 : nextIncomplete;
+      const completedStage = stages.find((s) => s.id === stageId);
+      const xpGain = completedStage?.xp ?? 0;
+      return {
+        ...current,
+        progress: {
+          ...current.progress,
+          totalXp: current.progress.totalXp + xpGain,
+        },
+        professor: {
+          ...current.professor!,
+          roadmap: { ...roadmap, stages, currentStageIndex },
+          lastInteractionAt: new Date().toISOString(),
+        },
+      };
+    }, "Etapa concluída! XP ganho.");
+  }, [commit]);
+
+  const equipCosmetic = useCallback((id: string, equip: boolean) => {
+    commit((current) => {
+      const cosmetics = (current.progress.cosmeticRewards ?? []).map((c) =>
+        c.id === id ? { ...c, equipped: equip } : c,
+      );
+      // Find the equipped cosmetic to set equippedTitle/Border
+      const target = cosmetics.find((c) => c.id === id);
+      const equippedTitle =
+        equip && target?.type === "title"
+          ? target.name
+          : !equip && current.progress.equippedTitle === target?.name
+            ? undefined
+            : current.progress.equippedTitle;
+      const equippedBorder =
+        equip && target?.type === "border"
+          ? target.name
+          : !equip && current.progress.equippedBorder === target?.name
+            ? undefined
+            : current.progress.equippedBorder;
+      return {
+        ...current,
+        progress: { ...current.progress, cosmeticRewards: cosmetics, equippedTitle, equippedBorder },
+      };
+    });
   }, [commit]);
 
   const resetToday = useCallback(() => {
@@ -395,6 +625,17 @@ export function NexusProvider({ children }: PropsWithChildren) {
     updateProfile,
     updatePreferences,
     finishFocusSession,
+    saveFocusRecovery,
+    addBrainMessage,
+    updateBrainMemory,
+    clearBrain,
+    saveWeeklyReview,
+    updateCommandCenter,
+    updateChallenges,
+    equipCosmetic,
+    updateProfessor,
+    addProfessorMessage,
+    completeRoadmapStage,
     resetToday,
     resetAll,
     clearTemporary,
@@ -403,11 +644,16 @@ export function NexusProvider({ children }: PropsWithChildren) {
     dismissToast: () => setToast(null),
     dismissWarnings: () => commit((current) => ({ ...current, corruptionWarnings: [] })),
   }), [
+    addBrainMessage,
+    addProfessorMessage,
     cancelPlanGeneration,
+    clearBrain,
     clearTemporary,
     commit,
     completeOnboarding,
+    completeRoadmapStage,
     data,
+    equipCosmetic,
     finishFocusSession,
     handleMissionToggle,
     handleTaskToggle,
@@ -418,10 +664,16 @@ export function NexusProvider({ children }: PropsWithChildren) {
     replanDay,
     resetAll,
     resetToday,
+    saveFocusRecovery,
+    saveWeeklyReview,
     toast,
+    updateBrainMemory,
+    updateChallenges,
+    updateCommandCenter,
     updateOnboardingDraft,
     updatePreferences,
     updateProfile,
+    updateProfessor,
   ]);
 
   return <NexusContext.Provider value={value}>{children}</NexusContext.Provider>;
