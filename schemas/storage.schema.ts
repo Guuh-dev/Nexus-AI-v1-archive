@@ -1,77 +1,155 @@
 import { z } from "zod";
 import { dailyPlanSchema, storedTaskSchema } from "@/schemas/daily-plan.schema";
-import { onboardingDraftSchema, profileSchema } from "@/schemas/profile.schema";
 import {
-  brainConversationSchema,
-  brainMemorySchema,
-  commandCenterSchema,
-  featureFlagsSchema,
+  brainStateSchema,
   habitSchema,
+  learningStateSchema,
   operationSchema,
-  professorSchema,
-  quickCaptureDraftSchema,
-  replanProposalSchema,
+  weeklyPlanItemSchema,
   weeklyReviewSchema,
-  widgetInstanceSchema,
-} from "@/schemas/evolution.schema";
+} from "@/schemas/expansion.schema";
+import { onboardingDraftSchema, profileSchema } from "@/schemas/profile.schema";
 
 const widgetPreferencesSchema = z.object({
   background: z.enum(["solid", "amoled", "translucent"]),
-  showMascot: z.boolean(), showMission: z.boolean(), taskCount: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-  showStreak: z.boolean(), progressStyle: z.enum(["bar", "text"]), privacyMode: z.boolean(),
-  instances: z.array(widgetInstanceSchema).max(50),
-});
+  style: z.enum(["nexus", "amoled", "transparent", "glass", "pixel", "minimal", "gamer", "privacy"]),
+  preferredSize: z.enum(["1x1", "2x1", "2x2", "3x2", "4x1", "4x2", "4x3", "4x4", "5x2"]),
+  showMascot: z.boolean(),
+  mascot: z.enum(["nexus", "atlas", "nova", "byte", "pulse"]),
+  showProfessor: z.boolean(),
+  showLearning: z.boolean(),
+  showMission: z.boolean(),
+  showTasks: z.boolean(),
+  showXp: z.boolean(),
+  showLevel: z.boolean(),
+  taskCount: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  showStreak: z.boolean(),
+  progressStyle: z.enum(["bar", "circle", "text", "number"]),
+  privacyMode: z.boolean(),
+  fontScale: z.enum(["pequena", "normal", "grande"]),
+  opacity: z.number().min(0.2).max(1),
+  accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+}).strict();
+
+const dashboardSection = z.enum(["mission", "tasks", "smart", "quick", "progress", "operation", "habits", "message"]);
+const dashboardPreferencesSchema = z.object({
+  preset: z.enum(["original", "minimal", "productivity", "gamer", "focus_first", "progress_first", "compact", "cinematic", "custom"]),
+  density: z.enum(["compacta", "confortavel", "ampla"]),
+  glow: z.enum(["desligado", "sutil", "medio", "intenso"]),
+  backgroundEffect: z.enum(["nenhum", "grade", "estrelas", "aurora", "scanlines"]),
+  sections: z.array(dashboardSection).min(1).max(8),
+  hiddenSections: z.array(dashboardSection).max(8),
+}).strict();
+
+const mascotPreferencesSchema = z.object({
+  primary: z.literal("nexus"),
+  companion: z.enum(["atlas", "nova", "byte", "pulse"]),
+  showCompanion: z.boolean(),
+  speechEnabled: z.boolean(),
+  unlocked: z.array(z.enum(["nexus", "atlas", "nova", "byte", "pulse"])).min(1).max(5),
+  skin: z.enum(["classic", "shadow", "galaxy", "emerald", "gold", "ice", "rose", "professor"]),
+  unlockedSkins: z.array(z.enum(["classic", "shadow", "galaxy", "emerald", "gold", "ice", "rose", "professor"])).min(1).max(8),
+  accessories: z.array(z.string().trim().min(1).max(80)).max(50),
+  equippedAccessory: z.string().trim().min(1).max(80).optional(),
+  professorVariant: z.enum(["classic", "emerald", "gold", "ice", "rose"]),
+}).strict();
 
 export const preferencesSchema = z.object({
-  theme: z.enum(["nexus", "amoled", "oneui", "hud", "pixel", "cinematic", "custom"]),
-  customAccent: z.string().regex(/^#[0-9A-Fa-f]{6}$/), haptics: z.boolean(), sound: z.boolean(), reducedMotion: z.boolean(),
-  notificationEnabled: z.boolean(), notificationTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  widget: widgetPreferencesSchema, featureFlags: featureFlagsSchema, commandCenter: commandCenterSchema,
-  ambientSoundsEnabled: z.boolean(),
-});
+  theme: z.enum(["nexus", "amoled", "oneui", "hud", "aurora", "ocean", "ember", "rose", "monochrome", "custom"]),
+  customAccent: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  haptics: z.boolean(),
+  sound: z.boolean(),
+  reducedMotion: z.boolean(),
+  notificationEnabled: z.boolean(),
+  notificationTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  gamificationMode: z.enum(["desativado", "sutil", "equilibrado", "gamer", "operacao", "boss"]),
+  dashboard: dashboardPreferencesSchema,
+  mascot: mascotPreferencesSchema,
+  widget: widgetPreferencesSchema,
+}).strict();
 
 export const focusSessionSchema = z.object({
-  id: z.string().min(1).max(160), taskId: z.string().max(160).optional(), taskTitle: z.string().min(1).max(120),
+  id: z.string().min(1).max(120),
+  taskId: z.string().min(1).max(120).optional(),
+  taskTitle: z.string().min(1).max(120),
+  plannedMinutes: z.number().int().min(1).max(360),
+  elapsedSeconds: z.number().int().min(0).max(86_400),
+  xp: z.number().int().min(0).max(500),
+  status: z.enum(["completed", "cancelled"]),
+  startedAt: z.string().datetime(),
+  completedAt: z.string().datetime(),
+  mode: z.enum(["pomodoro", "profundo", "fluxo", "sprint", "personalizado"]).optional(),
+  intention: z.string().trim().max(300).optional(),
+  reflection: z.string().trim().max(500).optional(),
+  ambientSound: z.enum(["nenhum", "chuva", "floresta", "cafeteria", "ruido_marrom", "ruido_branco", "espaco"]).optional(),
   category: z.enum(["desenvolvimento", "estudos", "dinheiro", "saude", "organizacao", "pessoal"]).optional(),
-  mode: z.enum(["pomodoro", "profundo", "fluxo", "sprint", "personalizado"]).optional(), intention: z.string().max(500).optional(), measurableGoal: z.string().max(500).optional(),
-  plannedMinutes: z.number().int().min(1).max(720), elapsedSeconds: z.number().int().min(0).max(172800), totalFocusSeconds: z.number().int().min(0).max(172800).optional(),
-  pausedSeconds: z.number().int().min(0).max(172800).optional(), interruptions: z.number().int().min(0).max(999).optional(), xp: z.number().int().min(0).max(2000),
-  status: z.enum(["completed", "cancelled"]), startedAt: z.string().datetime(), completedAt: z.string().datetime(), recovered: z.boolean().optional(), reflection: z.string().max(1000).optional(),
-});
+}).strict();
 
-const achievementSchema = z.object({ id: z.string().min(1).max(160), title: z.string().min(1).max(120), description: z.string().min(1).max(300), icon: z.string().min(1).max(20), unlockedAt: z.string().datetime(), cosmeticId: z.string().max(160).optional() });
-const challengeSchema = z.object({ id: z.string().min(1).max(160), type: z.enum(["diario", "semanal", "especial", "boss"]), title: z.string().max(120), description: z.string().max(500), target: z.number().int().min(1), progress: z.number().int().min(0), xpReward: z.number().int().min(0), cosmeticReward: z.string().max(160).optional(), expiresAt: z.string().datetime().optional(), completedAt: z.string().datetime().optional() });
-const cosmeticSchema = z.object({ id: z.string().min(1).max(160), kind: z.enum(["tema", "widget", "mascote", "acessorio", "titulo", "badge"]), title: z.string().max(120), unlockedAt: z.string().datetime(), equipped: z.boolean().optional() });
+const achievementSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(120),
+  description: z.string().min(1).max(240),
+  icon: z.string().min(1).max(20),
+  unlockedAt: z.string().datetime(),
+}).strict();
+
+const challengeSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(160),
+  description: z.string().max(500),
+  type: z.enum(["daily", "weekly", "boss"]),
+  target: z.number().int().min(1).max(100_000),
+  progress: z.number().int().min(0).max(100_000),
+  xpReward: z.number().int().min(0).max(10_000),
+  completed: z.boolean(),
+  expiresAt: z.string().datetime(),
+}).strict();
 
 export const historySchema = z.object({
-  date: z.string().date(), plan: dailyPlanSchema, completedTasks: z.number().int().min(0).max(100), totalTasks: z.number().int().min(0).max(100),
-  completionPercentage: z.number().min(0).max(100), xpEarned: z.number().int().min(0).max(1000000), focusMinutes: z.number().int().min(0).max(10000), countedForStreak: z.boolean(),
-});
+  date: z.string().date(),
+  plan: dailyPlanSchema,
+  completedTasks: z.number().int().min(0).max(100),
+  totalTasks: z.number().int().min(0).max(100),
+  completionPercentage: z.number().min(0).max(100),
+  xpEarned: z.number().int().min(0).max(100_000),
+  focusMinutes: z.number().int().min(0).max(1440),
+  countedForStreak: z.boolean(),
+}).strict();
 
 export const progressSchema = z.object({
-  totalXp: z.number().int().min(0).max(1000000000), currentStreak: z.number().int().min(0).max(100000), bestStreak: z.number().int().min(0).max(100000),
-  focusSessions: z.array(focusSessionSchema).max(10000), achievements: z.array(achievementSchema).max(2000),
-  attributes: z.object({ foco: z.number().min(0).max(100), execucao: z.number().min(0).max(100), consistencia: z.number().min(0).max(100), disciplina: z.number().min(0).max(100) }),
-  challenges: z.array(challengeSchema).max(1000), cosmetics: z.array(cosmeticSchema).max(2000), equippedTitle: z.string().max(120).optional(), mascotLevel: z.number().int().min(1).max(999),
-});
-
-export const activeFocusSchema = z.object({
-  sessionId: z.string().min(1).max(160), taskId: z.string().max(160).optional(), taskTitle: z.string().max(120),
-  category: z.enum(["desenvolvimento", "estudos", "dinheiro", "saude", "organizacao", "pessoal"]).optional(),
-  mode: z.enum(["pomodoro", "profundo", "fluxo", "sprint", "personalizado"]), intention: z.string().max(500), measurableGoal: z.string().max(500),
-  durationSeconds: z.number().int().min(60).max(86400), remainingSeconds: z.number().int().min(0).max(86400), totalFocusSeconds: z.number().int().min(0).max(172800),
-  pausedSeconds: z.number().int().min(0).max(172800), interruptions: z.number().int().min(0).max(999), status: z.enum(["running", "paused"]),
-  startedAt: z.string().datetime(), resumedAt: z.string().datetime().optional(), pausedAt: z.string().datetime().optional(),
-});
+  totalXp: z.number().int().min(0).max(1_000_000_000),
+  currentStreak: z.number().int().min(0).max(100_000),
+  bestStreak: z.number().int().min(0).max(100_000),
+  focusSessions: z.array(focusSessionSchema).max(10_000),
+  achievements: z.array(achievementSchema).max(1_000),
+  attributes: z.object({
+    foco: z.number().int().min(0).max(1_000_000),
+    execucao: z.number().int().min(0).max(1_000_000),
+    consistencia: z.number().int().min(0).max(1_000_000),
+    disciplina: z.number().int().min(0).max(1_000_000),
+  }).strict(),
+  challenges: z.array(challengeSchema).max(100),
+}).strict();
 
 export const appDataSchema = z.object({
-  storageVersion: z.number().int().min(1).max(100), installationId: z.string().min(8).max(160), profile: profileSchema.optional(),
-  onboardingCompleted: z.boolean(), onboardingDraft: onboardingDraftSchema, activePlan: dailyPlanSchema.optional(), history: z.array(historySchema).max(3660),
-  recurringTasks: z.array(storedTaskSchema).max(1000), preferences: preferencesSchema, progress: progressSchema,
-  lastGeneratedDate: z.string().date().optional(), lastAiAttemptDate: z.string().date().optional(), corruptionWarnings: z.array(z.string().max(500)).max(50),
-  brainConversations: z.array(brainConversationSchema).max(500), brainMemories: z.array(brainMemorySchema).max(2000), activeConversationId: z.string().max(160).optional(),
-  pendingReplan: replanProposalSchema.optional(), quickCaptureDrafts: z.array(quickCaptureDraftSchema).max(200), weeklyReviews: z.array(weeklyReviewSchema).max(520),
-  activeFocus: activeFocusSchema.optional(), habits: z.array(habitSchema).max(500), operations: z.array(operationSchema).max(500), professor: professorSchema,
-  mascot: z.object({ activeMascotId: z.string().max(160), unlockedMascotIds: z.array(z.string().max(160)).max(500), equippedAccessories: z.array(z.string().max(160)).max(100), mood: z.enum(["idle", "focused", "celebrating", "sleeping", "concerned", "offline", "boss"]) }),
-  processedActionIds: z.array(z.string().max(200)).max(5000), lastMigrationBackupAt: z.string().datetime().optional(),
-});
+  storageVersion: z.number().int().min(1).max(100),
+  installationId: z.string().min(8).max(120),
+  profile: profileSchema.optional(),
+  onboardingCompleted: z.boolean(),
+  discoveryCompleted: z.boolean(),
+  onboardingDraft: onboardingDraftSchema,
+  activePlan: dailyPlanSchema.optional(),
+  history: z.array(historySchema).max(3660),
+  recurringTasks: z.array(storedTaskSchema).max(100),
+  preferences: preferencesSchema,
+  progress: progressSchema,
+  brain: brainStateSchema,
+  learning: learningStateSchema,
+  weeklyReviews: z.array(weeklyReviewSchema).max(520),
+  operations: z.array(operationSchema).max(100),
+  habits: z.array(habitSchema).max(200),
+  weeklyPlan: z.array(weeklyPlanItemSchema).max(1000),
+  lastGeneratedDate: z.string().date().optional(),
+  lastAiAttemptDate: z.string().date().optional(),
+  corruptionWarnings: z.array(z.string().max(300)).max(20),
+}).strict();

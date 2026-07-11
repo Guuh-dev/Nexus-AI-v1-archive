@@ -11,8 +11,10 @@ export default function LoadingPlanRoute() {
   const { planGenerating, data, cancelPlanGeneration } = useNexus();
 
   useEffect(() => {
-    if (!planGenerating && data.onboardingCompleted && data.activePlan) router.replace("/(tabs)/today");
-  }, [data.activePlan, data.onboardingCompleted, planGenerating]);
+    if (!planGenerating && data.onboardingCompleted && data.activePlan) {
+      router.replace(data.learning.pendingTopics.length ? "/professor-intake" : "/(tabs)/today");
+    }
+  }, [data.activePlan, data.learning.pendingTopics.length, data.onboardingCompleted, planGenerating]);
 
   useEffect(() => () => {
     if (planGenerating) cancelPlanGeneration();

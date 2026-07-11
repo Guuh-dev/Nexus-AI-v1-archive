@@ -28,6 +28,6 @@ describe("storage recovery", () => {
     expect(recovered.history).toEqual([]);
     expect(recovered.preferences.theme).toBe("nexus");
     expect(recovered.progress.totalXp).toBe(0);
-    expect(recovered.corruptionWarnings).not.toHaveLength(0);
+    expect(recovered.corruptionWarnings.length).toBeGreaterThanOrEqual(3);
   });
 });

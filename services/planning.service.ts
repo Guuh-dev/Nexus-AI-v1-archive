@@ -54,7 +54,7 @@ export function generateLocalPlan(request: PlanRequest, warning?: string): Daily
   const taskCount = activeToday ? Math.min(5, Math.max(2, profile.maxDailyTasks)) : 2;
   const minutes = taskMinutes(profile, taskCount);
   const carryCandidates = request.carryOver ?? [];
-  const explicitCarry = carryCandidates.filter((task) => !task.completed && (task.recurring || Boolean(task.postponedFrom)));
+  const explicitCarry = carryCandidates.filter((task) => !task.completed && (task.recurring || Boolean(task.postponedFrom) || task.scheduledDate === date));
   const automaticHighPriority = carryCandidates
     .filter((task) => !task.completed && task.priority === "alta" && !explicitCarry.some((explicit) => explicit.id === task.id))
     .slice(0, 2);
@@ -71,6 +71,21 @@ export function generateLocalPlan(request: PlanRequest, warning?: string): Daily
   const generated: Task[] = [];
   const seed = stableHash(`${date}:${profile.mainGoal}:${profile.nickname}`);
   const categories = profile.priorities.length > 0 ? profile.priorities : (["pessoal"] as Category[]);
+
+  if (activeToday && request.context?.learning && generated.length + carried.length < taskCount) {
+    const learning = request.context.learning;
+    generated.push({
+      id: createId("learning-task"),
+      title: sanitizeText(learning.nextLesson, 120),
+      description: `Sessão guiada pelo Professor Atlas para avançar em ${sanitizeText(learning.topic, 120)}.`,
+      category: "estudos",
+      priority: "media",
+      estimatedMinutes: Math.max(5, Math.min(180, learning.estimatedMinutes)),
+      xp: PRIORITY_XP.media,
+      recurring: false,
+      completed: false,
+    });
+  }
 
   for (let index = 0; generated.length + carried.length < taskCount && index < 24; index += 1) {
     const category = categories[(seed + index) % categories.length] ?? "pessoal";

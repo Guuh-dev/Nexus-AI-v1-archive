@@ -26,7 +26,7 @@ function createClient(): OpenRouter {
   return new OpenRouter({
     apiKey,
     appTitle: "Nexus AI",
-    httpReferer: "https://github.com/gustavoaraujo/nexus-ai",
+    httpReferer: "https://github.com/Guuh-dev/Nexus-AI-v1",
     retryConfig: { strategy: "none" },
     timeoutMs: 45_000,
   });
@@ -50,6 +50,14 @@ function safeProfileForPrompt(request: PlanRequest) {
     maxDailyTasks: Math.min(5, profile.maxDailyTasks),
     intensity: profile.intensity,
     assistantTone: profile.assistantTone,
+    evolution: profile.evolution ? {
+      primaryAreas: profile.evolution.primaryAreas,
+      desiredIdentity: sanitizeText(profile.evolution.desiredIdentity, 500),
+      biggestObstacles: profile.evolution.biggestObstacles.slice(0, 8).map((item) => sanitizeText(item, 120)),
+      procrastinationTriggers: profile.evolution.procrastinationTriggers.slice(0, 8).map((item) => sanitizeText(item, 120)),
+      learningStyle: profile.evolution.learningStyle,
+      challengeMode: profile.evolution.challengeMode,
+    } : null,
   };
 }
 
@@ -70,6 +78,7 @@ function planningPrompt(request: PlanRequest): string {
     `A data deve ser exatamente ${request.date}.`,
     `Perfil: ${JSON.stringify(safeProfileForPrompt(request))}`,
     `Pendências permitidas: ${JSON.stringify(carryOver)}`,
+    `Contexto de replanejamento: ${JSON.stringify(request.context ?? null)}`,
     `JSON Schema: ${JSON.stringify(DAILY_PLAN_JSON_SCHEMA)}`,
   ].join("\n");
 }
@@ -135,10 +144,13 @@ async function firstAvailableCompletion(
   signal: AbortSignal,
 ): Promise<StreamResult> {
   try {
-    return await streamCompletion(openrouter, PRIMARY_MODEL, messages, signal);
-  } catch (primaryError) {
-    if (signal.aborted) throw primaryError;
-    return streamCompletion(openrouter, FREE_ROUTER, messages, signal);
+    return await streamCompletion(openrouter, FREE_ROUTER, messages, signal);
+  } catch (freeError) {
+    if (signal.aborted) throw freeError;
+    if (process.env.OPENROUTER_ALLOW_PAID_FALLBACK === "true") {
+      return streamCompletion(openrouter, PRIMARY_MODEL, messages, signal);
+    }
+    throw freeError;
   }
 }
 

@@ -1,21 +1,26 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  CHECKPOINTS_KEY,
   DEFAULT_APP_DATA,
-  DEFAULT_COMMAND_CENTER,
-  DEFAULT_FEATURE_FLAGS,
+  DEFAULT_EVOLUTION_PROFILE,
   DEFAULT_PREFERENCES,
-  DEFAULT_WIDGET_INSTANCE,
   MIGRATION_BACKUP_KEY,
   STORAGE_KEY,
   STORAGE_VERSION,
   TEMP_STORAGE_KEYS,
 } from "@/constants/defaults";
-import { appDataSchema, preferencesSchema, progressSchema } from "@/schemas/storage.schema";
-import type { AppData, Preferences, Profile, ProgressState } from "@/types";
+import { dailyPlanSchema, storedTaskSchema } from "@/schemas/daily-plan.schema";
+import {
+  brainStateSchema,
+  habitSchema,
+  learningStateSchema,
+  operationSchema,
+  weeklyPlanItemSchema,
+  weeklyReviewSchema,
+} from "@/schemas/expansion.schema";
+import { onboardingDraftSchema, profileSchema } from "@/schemas/profile.schema";
+import { historySchema, preferencesSchema, progressSchema } from "@/schemas/storage.schema";
+import type { AppData } from "@/types";
 import { createId } from "@/utils/ids";
-
-export type NexusCheckpoint = { id: string; label: string; createdAt: string; data: AppData };
 
 export interface NexusRepository {
   load(): Promise<AppData>;
@@ -24,154 +29,122 @@ export interface NexusRepository {
   clearAll(): Promise<void>;
   exportJson(data: AppData): string;
   importJson(json: string): AppData;
-  createCheckpoint(label: string, data: AppData): Promise<NexusCheckpoint>;
-  listCheckpoints(): Promise<NexusCheckpoint[]>;
-  restoreCheckpoint(id: string): Promise<AppData>;
-  rollbackMigration(): Promise<AppData | null>;
+  restorePreMigrationBackup(): Promise<AppData | null>;
 }
 
-function deepClone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
-function cloneDefaults(): AppData { return { ...deepClone(DEFAULT_APP_DATA), installationId: createId("install") }; }
-
-function migrateProfile(profile: unknown): Profile | undefined {
-  if (!profile || typeof profile !== "object" || Array.isArray(profile)) return undefined;
-  const source = profile as Partial<Profile>;
-  return {
-    ...source,
-    learningStyle: source.learningStyle ?? "mista",
-    preferredSessionMinutes: source.preferredSessionMinutes ?? 50,
-    procrastinationTriggers: source.procrastinationTriggers ?? [],
-    strongestMotivators: source.strongestMotivators ?? [],
-    availableResources: source.availableResources ?? [],
-    accessibilityNeeds: source.accessibilityNeeds ?? [],
-    gamificationIntensity: source.gamificationIntensity ?? "equilibrada",
-    challengesEnabled: source.challengesEnabled ?? true,
-    bossesEnabled: source.bossesEnabled ?? false,
-    weeklyReviewDay: source.weeklyReviewDay ?? 0,
-    weeklyReviewTime: source.weeklyReviewTime ?? "19:00",
-    professorMode: source.professorMode ?? "nao_agora",
-  } as Profile;
+function cloneDefaults(): AppData {
+  return { ...(JSON.parse(JSON.stringify(DEFAULT_APP_DATA)) as AppData), installationId: createId("install") };
 }
 
-export function migrateAppData(raw: unknown): unknown {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
-  const source = raw as Record<string, unknown>;
-  const version = typeof source.storageVersion === "number" ? source.storageVersion : 1;
-  if (version >= STORAGE_VERSION) return source;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
 
-  const oldPreferences = source.preferences && typeof source.preferences === "object" ? source.preferences as Record<string, unknown> : {};
-  const oldWidget = oldPreferences.widget && typeof oldPreferences.widget === "object" ? oldPreferences.widget as Record<string, unknown> : {};
-  const oldProgress = source.progress && typeof source.progress === "object" ? source.progress as Record<string, unknown> : {};
-  const now = new Date().toISOString();
+function migrate(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const version = typeof raw.storageVersion === "number" ? raw.storageVersion : 1;
+  if (version >= STORAGE_VERSION) return raw;
+
+  const oldPreferences = isRecord(raw.preferences) ? raw.preferences : {};
+  const oldWidget = isRecord(oldPreferences.widget) ? oldPreferences.widget : {};
+  const oldProgress = isRecord(raw.progress) ? raw.progress : {};
+  const oldLearning = isRecord(raw.learning) ? raw.learning : {};
+  const oldProfile = isRecord(raw.profile) ? raw.profile : undefined;
+  const migratedProfile = oldProfile
+    ? { ...oldProfile, evolution: isRecord(oldProfile.evolution) ? oldProfile.evolution : DEFAULT_EVOLUTION_PROFILE }
+    : undefined;
 
   return {
-    ...source,
+    ...raw,
     storageVersion: STORAGE_VERSION,
-    profile: migrateProfile(source.profile),
+    ...(migratedProfile ? { profile: migratedProfile } : {}),
+    discoveryCompleted: Boolean(raw.discoveryCompleted),
     preferences: {
-      ...deepClone(DEFAULT_PREFERENCES),
+      ...DEFAULT_PREFERENCES,
       ...oldPreferences,
-      featureFlags: { ...DEFAULT_FEATURE_FLAGS, ...(oldPreferences.featureFlags as object | undefined) },
-      commandCenter: { ...deepClone(DEFAULT_COMMAND_CENTER), ...(oldPreferences.commandCenter as object | undefined) },
-      ambientSoundsEnabled: Boolean(oldPreferences.ambientSoundsEnabled ?? false),
-      widget: {
-        ...deepClone(DEFAULT_PREFERENCES.widget),
-        ...oldWidget,
-        instances: Array.isArray(oldWidget.instances) && oldWidget.instances.length > 0
-          ? oldWidget.instances
-          : [{ ...deepClone(DEFAULT_WIDGET_INSTANCE), updatedAt: now }],
-      },
+      dashboard: isRecord(oldPreferences.dashboard) ? { ...DEFAULT_PREFERENCES.dashboard, ...oldPreferences.dashboard } : DEFAULT_PREFERENCES.dashboard,
+      mascot: isRecord(oldPreferences.mascot) ? { ...DEFAULT_PREFERENCES.mascot, ...oldPreferences.mascot } : DEFAULT_PREFERENCES.mascot,
+      widget: { ...DEFAULT_PREFERENCES.widget, ...oldWidget },
     },
     progress: {
-      ...deepClone(DEFAULT_APP_DATA.progress),
+      ...DEFAULT_APP_DATA.progress,
       ...oldProgress,
-      attributes: { ...DEFAULT_APP_DATA.progress.attributes, ...(oldProgress.attributes as object | undefined) },
+      attributes: isRecord(oldProgress.attributes) ? { ...DEFAULT_APP_DATA.progress.attributes, ...oldProgress.attributes } : DEFAULT_APP_DATA.progress.attributes,
       challenges: Array.isArray(oldProgress.challenges) ? oldProgress.challenges : [],
-      cosmetics: Array.isArray(oldProgress.cosmetics) ? oldProgress.cosmetics : [],
-      mascotLevel: typeof oldProgress.mascotLevel === "number" ? oldProgress.mascotLevel : 1,
     },
-    brainConversations: Array.isArray(source.brainConversations) ? source.brainConversations : [],
-    brainMemories: Array.isArray(source.brainMemories) ? source.brainMemories : [],
-    quickCaptureDrafts: Array.isArray(source.quickCaptureDrafts) ? source.quickCaptureDrafts : [],
-    weeklyReviews: Array.isArray(source.weeklyReviews) ? source.weeklyReviews : [],
-    habits: Array.isArray(source.habits) ? source.habits : [],
-    operations: Array.isArray(source.operations) ? source.operations : [],
-    professor: source.professor ?? deepClone(DEFAULT_APP_DATA.professor),
-    mascot: source.mascot ?? deepClone(DEFAULT_APP_DATA.mascot),
-    processedActionIds: Array.isArray(source.processedActionIds) ? source.processedActionIds : [],
-    lastMigrationBackupAt: now,
+    brain: isRecord(raw.brain) ? raw.brain : DEFAULT_APP_DATA.brain,
+    learning: {
+      ...DEFAULT_APP_DATA.learning,
+      ...oldLearning,
+      pendingTopics: Array.isArray(oldLearning.pendingTopics)
+        ? oldLearning.pendingTopics
+        : [],
+    },
+    weeklyReviews: Array.isArray(raw.weeklyReviews) ? raw.weeklyReviews : [],
+    operations: Array.isArray(raw.operations) ? raw.operations : [],
+    habits: Array.isArray(raw.habits) ? raw.habits : [],
+    weeklyPlan: Array.isArray(raw.weeklyPlan) ? raw.weeklyPlan : [],
   };
 }
 
 function recoverAppData(raw: unknown): AppData {
   const defaults = cloneDefaults();
-  const migrated = migrateAppData(raw);
-  const parsed = appDataSchema.safeParse(migrated);
-  if (parsed.success) return parsed.data;
-
-  const source = migrated && typeof migrated === "object" && !Array.isArray(migrated) ? migrated as Partial<AppData> : {};
-  const merged: AppData = {
-    ...defaults,
-    ...source,
-    installationId: typeof source.installationId === "string" && source.installationId.length >= 8 ? source.installationId.slice(0, 160) : defaults.installationId,
-    profile: migrateProfile(source.profile),
-    onboardingCompleted: Boolean(source.onboardingCompleted && migrateProfile(source.profile)),
-    onboardingDraft: source.onboardingDraft ?? {},
-    history: Array.isArray(source.history) ? source.history : [],
-    recurringTasks: Array.isArray(source.recurringTasks) ? source.recurringTasks : [],
-    preferences: (() => {
-      const candidate = {
-        ...deepClone(DEFAULT_PREFERENCES),
-        ...(source.preferences ?? {}),
-        widget: {
-          ...deepClone(DEFAULT_PREFERENCES.widget),
-          ...(source.preferences?.widget ?? {}),
-        },
-        featureFlags: {
-          ...deepClone(DEFAULT_FEATURE_FLAGS),
-          ...(source.preferences?.featureFlags ?? {}),
-        },
-        commandCenter: {
-          ...deepClone(DEFAULT_COMMAND_CENTER),
-          ...(source.preferences?.commandCenter ?? {}),
-        },
-      };
-      const parsedPreferences = preferencesSchema.safeParse(candidate);
-      return parsedPreferences.success
-        ? parsedPreferences.data as Preferences
-        : deepClone(DEFAULT_PREFERENCES);
-    })(),
-    progress: (() => {
-      const candidate = {
-        ...deepClone(DEFAULT_APP_DATA.progress),
-        ...(source.progress ?? {}),
-        attributes: {
-          ...deepClone(DEFAULT_APP_DATA.progress.attributes),
-          ...(source.progress?.attributes ?? {}),
-        },
-      };
-      const parsedProgress = progressSchema.safeParse(candidate);
-      return parsedProgress.success
-        ? parsedProgress.data as ProgressState
-        : deepClone(DEFAULT_APP_DATA.progress);
-    })(),
-    brainConversations: Array.isArray(source.brainConversations) ? source.brainConversations : [],
-    brainMemories: Array.isArray(source.brainMemories) ? source.brainMemories : [],
-    quickCaptureDrafts: Array.isArray(source.quickCaptureDrafts) ? source.quickCaptureDrafts : [],
-    weeklyReviews: Array.isArray(source.weeklyReviews) ? source.weeklyReviews : [],
-    habits: Array.isArray(source.habits) ? source.habits : [],
-    operations: Array.isArray(source.operations) ? source.operations : [],
-    professor: source.professor ?? deepClone(DEFAULT_APP_DATA.professor),
-    mascot: source.mascot ?? deepClone(DEFAULT_APP_DATA.mascot),
-    processedActionIds: Array.isArray(source.processedActionIds) ? source.processedActionIds.slice(-5000) : [],
-    corruptionWarnings: [
-      ...(Array.isArray(source.corruptionWarnings) ? source.corruptionWarnings.filter((x): x is string => typeof x === "string") : []),
-      "Algumas seções da atualização foram recuperadas com valores seguros. Seus dados principais foram preservados.",
-    ].slice(-50),
-    storageVersion: STORAGE_VERSION,
+  if (!isRecord(raw)) {
+    return { ...defaults, corruptionWarnings: ["Os dados locais estavam ilegíveis e foram recuperados com segurança."] };
+  }
+  const source = migrate(raw) as Record<string, unknown>;
+  const warnings: string[] = [];
+  const section = <T>(name: string, parser: { safeParse: (value: unknown) => { success: boolean; data?: T } }, fallback: T): T => {
+    const result = parser.safeParse(source[name]);
+    if (result.success && result.data !== undefined) return result.data;
+    warnings.push(`A seção “${name}” estava corrompida e foi restaurada.`);
+    return JSON.parse(JSON.stringify(fallback)) as T;
   };
-  const retry = appDataSchema.safeParse(merged);
-  return retry.success ? retry.data as AppData : defaults;
+
+  const profileResult = source.profile === undefined ? undefined : profileSchema.safeParse(source.profile);
+  const activePlanResult = source.activePlan === undefined ? undefined : dailyPlanSchema.safeParse(source.activePlan);
+  const draftResult = onboardingDraftSchema.safeParse(source.onboardingDraft ?? {});
+  const lastGeneratedDate = typeof source.lastGeneratedDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(source.lastGeneratedDate)
+    ? source.lastGeneratedDate
+    : undefined;
+  const lastAiAttemptDate = typeof source.lastAiAttemptDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(source.lastAiAttemptDate)
+    ? source.lastAiAttemptDate
+    : undefined;
+
+  if (profileResult && !profileResult.success) warnings.push("O perfil estava corrompido e foi preservado apenas onde era seguro.");
+  if (activePlanResult && !activePlanResult.success) warnings.push("O plano ativo estava corrompido e foi recriado.");
+  if (!draftResult.success) warnings.push("O rascunho do onboarding estava corrompido e foi limpo.");
+
+  return {
+    storageVersion: STORAGE_VERSION,
+    installationId:
+      typeof source.installationId === "string" && source.installationId.length >= 8
+        ? source.installationId.slice(0, 120)
+        : createId("install"),
+    ...(profileResult?.success ? { profile: profileResult.data } : {}),
+    onboardingCompleted: Boolean(source.onboardingCompleted && profileResult?.success),
+    discoveryCompleted: Boolean(source.discoveryCompleted && profileResult?.success),
+    onboardingDraft: draftResult.success ? draftResult.data : {},
+    ...(activePlanResult?.success ? { activePlan: activePlanResult.data } : {}),
+    history: section("history", { safeParse: (value) => historySchema.array().max(3660).safeParse(value) }, defaults.history),
+    recurringTasks: section("recurringTasks", { safeParse: (value) => storedTaskSchema.array().max(100).safeParse(value) }, defaults.recurringTasks),
+    preferences: section("preferences", { safeParse: (value) => preferencesSchema.safeParse(value) }, DEFAULT_PREFERENCES),
+    progress: section("progress", { safeParse: (value) => progressSchema.safeParse(value) }, defaults.progress),
+    brain: section("brain", { safeParse: (value) => brainStateSchema.safeParse(value) }, defaults.brain),
+    learning: section("learning", { safeParse: (value) => learningStateSchema.safeParse(value) }, defaults.learning),
+    weeklyReviews: section("weeklyReviews", { safeParse: (value) => weeklyReviewSchema.array().max(520).safeParse(value) }, defaults.weeklyReviews),
+    operations: section("operations", { safeParse: (value) => operationSchema.array().max(100).safeParse(value) }, defaults.operations),
+    habits: section("habits", { safeParse: (value) => habitSchema.array().max(200).safeParse(value) }, defaults.habits),
+    weeklyPlan: section("weeklyPlan", { safeParse: (value) => weeklyPlanItemSchema.array().max(1000).safeParse(value) }, defaults.weeklyPlan),
+    ...(lastGeneratedDate ? { lastGeneratedDate } : {}),
+    ...(lastAiAttemptDate ? { lastAiAttemptDate } : {}),
+    corruptionWarnings: [
+      ...(Array.isArray(source.corruptionWarnings)
+        ? source.corruptionWarnings.filter((item): item is string => typeof item === "string").slice(-10)
+        : []),
+      ...warnings,
+    ].slice(-20),
+  };
 }
 
 class AsyncStorageRepository implements NexusRepository {
@@ -181,61 +154,50 @@ class AsyncStorageRepository implements NexusRepository {
     try {
       const json = await AsyncStorage.getItem(STORAGE_KEY);
       if (!json) return cloneDefaults();
-      const raw = JSON.parse(json) as unknown;
-      const version = raw && typeof raw === "object" && "storageVersion" in raw ? Number((raw as { storageVersion?: unknown }).storageVersion ?? 1) : 1;
-      if (version < STORAGE_VERSION && !(await AsyncStorage.getItem(MIGRATION_BACKUP_KEY))) {
-        await AsyncStorage.setItem(MIGRATION_BACKUP_KEY, json);
+      const parsed = JSON.parse(json) as unknown;
+      const version = isRecord(parsed) && typeof parsed.storageVersion === "number" ? parsed.storageVersion : 1;
+      if (version < STORAGE_VERSION) {
+        await AsyncStorage.setItem(MIGRATION_BACKUP_KEY, JSON.stringify({ savedAt: new Date().toISOString(), data: parsed }));
       }
-      const recovered = recoverAppData(raw);
-      if (version < STORAGE_VERSION) await this.save(recovered);
-      return recovered;
+      return recoverAppData(parsed);
     } catch {
       return { ...cloneDefaults(), corruptionWarnings: ["Não foi possível ler os dados locais. Uma base segura foi carregada."] };
     }
   }
 
   async save(data: AppData): Promise<void> {
-    const validated = recoverAppData({ ...data, storageVersion: STORAGE_VERSION });
-    const json = JSON.stringify(validated);
+    const json = JSON.stringify({ ...data, storageVersion: STORAGE_VERSION });
     this.saveQueue = this.saveQueue.catch(() => undefined).then(() => AsyncStorage.setItem(STORAGE_KEY, json));
     return this.saveQueue;
   }
 
-  async clearTemporary(): Promise<void> { await AsyncStorage.multiRemove(TEMP_STORAGE_KEYS); }
-  async clearAll(): Promise<void> { await AsyncStorage.multiRemove([STORAGE_KEY, MIGRATION_BACKUP_KEY, CHECKPOINTS_KEY, ...TEMP_STORAGE_KEYS]); }
+  async clearTemporary(): Promise<void> {
+    await AsyncStorage.multiRemove(TEMP_STORAGE_KEYS);
+  }
+
+  async clearAll(): Promise<void> {
+    await AsyncStorage.multiRemove([STORAGE_KEY, MIGRATION_BACKUP_KEY, ...TEMP_STORAGE_KEYS]);
+  }
 
   exportJson(data: AppData): string {
-    return JSON.stringify({ app: "Nexus AI", formatVersion: 2, exportedAt: new Date().toISOString(), data: recoverAppData(data) }, null, 2);
+    return JSON.stringify({ app: "Nexus AI", version: "2", storageVersion: STORAGE_VERSION, exportedAt: new Date().toISOString(), data: { ...data, storageVersion: STORAGE_VERSION } }, null, 2);
   }
 
   importJson(json: string): AppData {
-    if (json.length > 10_000_000) throw new Error("O backup ultrapassa o limite de 10 MB.");
+    if (json.length > 8_000_000) throw new Error("O backup ultrapassa o limite de 8 MB.");
     const parsed = JSON.parse(json) as unknown;
-    const payload = parsed && typeof parsed === "object" && "data" in parsed ? (parsed as { data: unknown }).data : parsed;
+    const payload = isRecord(parsed) && "data" in parsed ? parsed.data : parsed;
+    const recovered = recoverAppData(payload);
+    if (!recovered.profile && recovered.onboardingCompleted) throw new Error("O backup não contém um perfil válido.");
+    return recovered;
+  }
+
+  async restorePreMigrationBackup(): Promise<AppData | null> {
+    const json = await AsyncStorage.getItem(MIGRATION_BACKUP_KEY);
+    if (!json) return null;
+    const parsed = JSON.parse(json) as unknown;
+    const payload = isRecord(parsed) && "data" in parsed ? parsed.data : parsed;
     return recoverAppData(payload);
-  }
-
-  async createCheckpoint(label: string, data: AppData): Promise<NexusCheckpoint> {
-    const checkpoints = await this.listCheckpoints();
-    const checkpoint = { id: createId("checkpoint"), label: label.slice(0, 100), createdAt: new Date().toISOString(), data: recoverAppData(data) };
-    await AsyncStorage.setItem(CHECKPOINTS_KEY, JSON.stringify([...checkpoints, checkpoint].slice(-5)));
-    return checkpoint;
-  }
-
-  async listCheckpoints(): Promise<NexusCheckpoint[]> {
-    try { const raw = await AsyncStorage.getItem(CHECKPOINTS_KEY); return raw ? (JSON.parse(raw) as NexusCheckpoint[]) : []; } catch { return []; }
-  }
-
-  async restoreCheckpoint(id: string): Promise<AppData> {
-    const checkpoint = (await this.listCheckpoints()).find((item) => item.id === id);
-    if (!checkpoint) throw new Error("Checkpoint não encontrado.");
-    const restored = recoverAppData(checkpoint.data); await this.save(restored); return restored;
-  }
-
-  async rollbackMigration(): Promise<AppData | null> {
-    const raw = await AsyncStorage.getItem(MIGRATION_BACKUP_KEY);
-    if (!raw) return null;
-    const restored = recoverAppData(JSON.parse(raw)); await this.save(restored); return restored;
   }
 }
 

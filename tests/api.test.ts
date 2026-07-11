@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { POST } from "@/app/api/generate-plan+api";
+import { POST as ASSISTANT_POST } from "@/app/api/assistant+api";
 import { makeProfile } from "@/tests/fixtures";
 
 describe("generate plan API", () => {
@@ -28,5 +29,25 @@ describe("generate plan API", () => {
     expect(malformed.status).toBe(400);
     const oversized = await POST(new Request("http://localhost/api/generate-plan", { method: "POST", headers: { "content-length": "999999" }, body: "{}" }));
     expect(oversized.status).toBe(413);
+  });
+
+  it("protects the Professor endpoint when the server key is missing", async () => {
+    delete process.env.OPENROUTER_API_KEY;
+    const response = await ASSISTANT_POST(new Request("http://localhost/api/assistant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "roadmap",
+        requestId: "professor-missing-key-123",
+        clientId: "install-test-123",
+        message: "Quero aprender React Native",
+        profile: makeProfile(),
+        context: {},
+      }),
+    }));
+    const text = await response.text();
+    expect(response.status).toBe(503);
+    expect(text).toContain("A inteligência do Nexus ainda não foi configurada");
+    expect(text).not.toContain("OPENROUTER_API_KEY");
   });
 });

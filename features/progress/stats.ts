@@ -1,127 +1,67 @@
-import type { AppData, Category } from "@/types";
-import { localDateKey } from "@/utils/dates";
+import type { AppData, Category, DayHistory } from "@/types";
+import { CATEGORIES } from "@/types";
+import { addDays, localDateKey } from "@/utils/dates";
 
-export type DayStat = {
-  date: string;
-  completionPercentage: number;
-  xpEarned: number;
-  focusMinutes: number;
-  countedForStreak: boolean;
-};
-
-/**
- * Returns the last 7 days of history stats, filling in empty days with zeros.
- * Used by the weekly overview and weekly review.
- */
-export function weeklyStats(data: AppData): {
-  days: DayStat[];
-  completion: number;
-  xp: number;
-  focusMinutes: number;
-  daysCompleted: number;
-} {
-  const timezone = data.profile?.timezone ?? "America/Sao_Paulo";
-  const today = localDateKey(new Date(), timezone);
-
-  // Build a map of history entries by date
-  const historyMap = new Map<string, DayStat>();
-  for (const day of data.history) {
-    historyMap.set(day.date, {
-      date: day.date,
-      completionPercentage: day.completionPercentage,
-      xpEarned: day.xpEarned,
-      focusMinutes: day.focusMinutes,
-      countedForStreak: day.countedForStreak,
+export function lastSevenDays(data: AppData, today = localDateKey(new Date(), data.profile?.timezone)) {
+  const historyMap = new Map<string, { completed: number; total: number; qualifies: boolean }>();
+  for (const entry of data.history) {
+    const current = historyMap.get(entry.date) ?? { completed: 0, total: 0, qualifies: false };
+    historyMap.set(entry.date, {
+      completed: current.completed + entry.completedTasks,
+      total: current.total + entry.totalTasks,
+      qualifies: current.qualifies || entry.countedForStreak,
     });
   }
-
-  // Also include today's active plan stats
-  if (data.activePlan) {
-    const plan = data.activePlan;
-    const completedTasks = plan.tasks.filter((t) => t.completed).length;
-    const totalTasks = plan.tasks.length;
-    const completionPercentage = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-    const xpEarned =
-      plan.tasks.filter((t) => t.completed).reduce((sum, t) => sum + t.xp, 0) +
-      (plan.mainMission.completed ? plan.mainMission.xp : 0);
-    const focusMinutes = Math.floor(
-      data.progress.focusSessions
-        .filter((s) => s.completedAt.slice(0, 10) === plan.date)
-        .reduce((sum, s) => sum + s.elapsedSeconds, 0) / 60,
-    );
-    historyMap.set(plan.date, {
-      date: plan.date,
-      completionPercentage,
-      xpEarned,
-      focusMinutes,
-      countedForStreak: completionPercentage >= 70,
-    });
-  }
-
-  // Generate last 7 days
-  const days: DayStat[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dateKey = d.toISOString().slice(0, 10);
-    days.push(historyMap.get(dateKey) ?? {
-      date: dateKey,
-      completionPercentage: 0,
-      xpEarned: 0,
-      focusMinutes: 0,
-      countedForStreak: false,
-    });
-  }
-
-  const activeDays = days.filter((d) => d.xpEarned > 0 || d.completionPercentage > 0);
-  const completion = activeDays.length > 0
-    ? Math.round(activeDays.reduce((sum, d) => sum + d.completionPercentage, 0) / activeDays.length)
-    : 0;
-  const xp = days.reduce((sum, d) => sum + d.xpEarned, 0);
-  const focusMinutes = days.reduce((sum, d) => sum + d.focusMinutes, 0);
-  const daysCompleted = days.filter((d) => d.countedForStreak).length;
-
-  return { days, completion, xp, focusMinutes, daysCompleted };
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = addDays(today, index - 6);
+    const history = historyMap.get(date);
+    if (data.activePlan?.date === date) {
+      const completed = data.activePlan.tasks.filter((task) => task.completed).length;
+      const taskPercentage = data.activePlan.tasks.length === 0 ? 0 : Math.round((completed / data.activePlan.tasks.length) * 100);
+      const percentage = data.activePlan.mainMission.completed ? Math.max(70, taskPercentage) : taskPercentage;
+      return { date, percentage };
+    }
+    return {
+      date,
+      percentage: history
+        ? Math.max(history.qualifies ? 70 : 0, history.total > 0 ? Math.round((history.completed / history.total) * 100) : 0)
+        : 0,
+    };
+  });
 }
 
-export type CategoryStat = {
-  category: Category;
-  count: number;
-  percentage: number;
-};
+export function weeklyStats(data: AppData) {
+  const days = lastSevenDays(data);
+  const relevantHistory: DayHistory[] = data.history.filter((entry) => days.some((day) => day.date === entry.date));
+  const currentCompleted =
+    (data.activePlan?.tasks.filter((task) => task.completed).reduce((sum, task) => sum + task.xp, 0) ?? 0) +
+    (data.activePlan?.mainMission.completed ? data.activePlan.mainMission.xp : 0);
+  const currentPlanStartedAt = data.activePlan ? new Date(data.activePlan.createdAt).getTime() : Number.POSITIVE_INFINITY;
+  const currentFocusXp = data.progress.focusSessions
+    .filter((session) => new Date(session.completedAt).getTime() >= currentPlanStartedAt)
+    .reduce((sum, session) => sum + session.xp, 0);
+  const historyXp = relevantHistory.reduce((sum, day) => sum + day.xpEarned, 0);
+  const focusSeconds = data.progress.focusSessions
+    .filter((session) => days.some((day) => day.date === localDateKey(new Date(session.completedAt), data.profile?.timezone)))
+    .reduce((sum, session) => sum + session.elapsedSeconds, 0);
+  const completion = Math.round(days.reduce((sum, day) => sum + day.percentage, 0) / 7);
+  return {
+    completion,
+    xp: historyXp + currentCompleted + currentFocusXp,
+    focusMinutes: Math.floor(focusSeconds / 60),
+    daysCompleted: days.filter((day) => day.percentage >= 70).length,
+    days,
+  };
+}
 
-/**
- * Returns task completion counts per category across all history + today.
- */
-export function categoryDistribution(data: AppData): CategoryStat[] {
-  const counts = new Map<string, number>();
-
-  // From history
-  for (const day of data.history) {
-    for (const task of day.plan.tasks) {
-      if (task.completed) {
-        counts.set(task.category, (counts.get(task.category) ?? 0) + 1);
-      }
-    }
-  }
-
-  // From today's plan
-  if (data.activePlan) {
-    for (const task of data.activePlan.tasks) {
-      if (task.completed) {
-        counts.set(task.category, (counts.get(task.category) ?? 0) + 1);
-      }
-    }
-  }
-
-  const total = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
-  if (total === 0) return [];
-
-  return Array.from(counts.entries())
-    .map(([category, count]) => ({
-      category: category as Category,
-      count,
-      percentage: Math.round((count / total) * 100),
-    }))
-    .sort((a, b) => b.count - a.count);
+export function categoryDistribution(data: AppData): Array<{ category: Category; count: number; percentage: number }> {
+  const allTasks = [
+    ...(data.activePlan?.tasks ?? []),
+    ...data.history.flatMap((entry) => entry.plan.tasks),
+  ].filter((task) => task.completed);
+  const total = Math.max(1, allTasks.length);
+  return CATEGORIES.map((category) => {
+    const count = allTasks.filter((task) => task.category === category).length;
+    return { category, count, percentage: Math.round((count / total) * 100) };
+  }).filter((item) => item.count > 0);
 }

@@ -3,14 +3,17 @@
 ## O que está implementado
 
 - `NexusWidgetProvider` em Kotlin.
-- Layout `RemoteViews` 4×2 redimensionável.
-- Missão principal, até três tarefas, progresso e streak.
-- Fundos sólido, AMOLED e translúcido.
-- Mascote original local.
+- Layout `RemoteViews` adaptável de 1×1 até 5×2, incluindo 2×2, 4×2 e 4×4.
+- Missão principal, até cinco tarefas, progresso, streak, XP, nível e foco.
+- Estilos Nexus, AMOLED, transparente, glass, pixel, minimalista, gamer e privacidade.
+- Mascote Nexus, companheiros e Professor Atlas opcional ao lado do mascote principal.
+- Próxima lição do roadmap e duração, quando habilitadas no Widget Studio.
+- Conclusão de tarefas diretamente no widget com fila nativa e sincronização idempotente de XP.
+- Configuração independente por instância para estilo, conteúdo, mascote e cor.
 - Modo de privacidade.
 - SharedPreferences privado como ponte.
 - Atualização após mudança do plano, tarefa, streak ou preferências.
-- Toque abre `nexusai://today`.
+- Toques abrem Hoje ou Captura rápida.
 - Config plugin registra receiver, intent e metadata no Manifest.
 
 ## Por que não aparece no Expo Go
@@ -37,8 +40,9 @@ Quando o EAS terminar:
 6. Segure um espaço vazio na tela inicial.
 7. Entre em **Widgets**.
 8. Procure **Nexus AI — Missão de hoje**.
-9. Arraste o widget para uma área com quatro colunas por duas linhas.
-10. Abra Perfil → Widget 4×2 para personalizar.
+9. Arraste o widget e escolha a configuração dessa instância.
+10. Redimensione pelo launcher para o formato desejado.
+11. Abra Perfil → Widget Studio para controlar conteúdo global, Atlas, roadmap, tipografia e privacidade.
 
 ## Teste recomendado
 
@@ -46,8 +50,11 @@ Quando o EAS terminar:
 2. Volte à tela inicial.
 3. Confirme a alteração de `0/4` para `1/4` e o check da tarefa.
 4. Toque no widget e confirme a abertura da tela Hoje.
-5. Troque para AMOLED e modo privacidade.
-6. Reinicie o celular e confirme que o conteúdo permanece.
+5. Conclua outra tarefa diretamente no widget, abra o app e confirme que o XP foi aplicado uma única vez.
+6. Ative Professor Atlas + próxima lição e valide a dupla ao lado da missão.
+7. Adicione duas instâncias com estilos diferentes.
+8. Troque para AMOLED e modo privacidade.
+9. Reinicie o celular e confirme que o conteúdo permanece.
 
 ## Se o widget não atualizar
 

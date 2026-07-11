@@ -1,6 +1,7 @@
 const { withAndroidManifest } = require("expo/config-plugins");
 
 const PROVIDER = "expo.modules.nexuswidget.NexusWidgetProvider";
+const CONFIGURE_ACTIVITY = "expo.modules.nexuswidget.NexusWidgetConfigureActivity";
 
 module.exports = function withNexusWidget(config) {
   return withAndroidManifest(config, (configWithManifest) => {
@@ -9,6 +10,27 @@ module.exports = function withNexusWidget(config) {
     application.$ = application.$ ?? {};
     application.$["android:allowBackup"] = "false";
     application.receiver = application.receiver ?? [];
+    application.activity = application.activity ?? [];
+    if (!application.activity.some((activity) => activity.$?.["android:name"] === CONFIGURE_ACTIVITY)) {
+      application.activity.push({
+        $: {
+          "android:name": CONFIGURE_ACTIVITY,
+          "android:exported": "true",
+          "android:theme": "@android:style/Theme.Material.NoActionBar",
+        },
+        "intent-filter": [{ action: [{ $: { "android:name": "android.appwidget.action.APPWIDGET_CONFIGURE" } }] }],
+      });
+    }
+    const mainActivity = application.activity.find((activity) => {
+      const name = activity.$?.["android:name"] ?? "";
+      return name === ".MainActivity" || name.endsWith(".MainActivity");
+    });
+    if (mainActivity) {
+      mainActivity["meta-data"] = mainActivity["meta-data"] ?? [];
+      if (!mainActivity["meta-data"].some((item) => item.$?.["android:name"] === "android.app.shortcuts")) {
+        mainActivity["meta-data"].push({ $: { "android:name": "android.app.shortcuts", "android:resource": "@xml/nexus_shortcuts" } });
+      }
+    }
     const exists = application.receiver.some((receiver) => receiver.$?.["android:name"] === PROVIDER);
     if (!exists) {
       application.receiver.push({
@@ -21,7 +43,6 @@ module.exports = function withNexusWidget(config) {
           {
             action: [
               { $: { "android:name": "android.appwidget.action.APPWIDGET_UPDATE" } },
-              { $: { "android:name": "com.gustavoaraujo.nexusai.NEXUS_WIDGET_REFRESH" } },
             ],
           },
         ],

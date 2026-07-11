@@ -2,6 +2,7 @@ import type { AppData, DailyPlan, DayHistory, Task } from "@/types";
 import { addDays, daysBetween, localDateKey } from "@/utils/dates";
 import { createId } from "@/utils/ids";
 import { generateLocalPlan } from "@/services/planning.service";
+import { PRIORITY_XP } from "@/constants/defaults";
 
 export function planCompletion(plan: DailyPlan): { completed: number; total: number; percentage: number; qualifies: boolean } {
   const completed = plan.tasks.filter((task) => task.completed).length;
@@ -89,7 +90,18 @@ export function rolloverIfNeeded(data: AppData, now = new Date()): { data: AppDa
     history = [...history, archivePlan(data, data.activePlan)].slice(-3660);
   }
   const streak = calculateStreak(history);
-  const carryOver = carryOverTasks(data);
+  const scheduled: Task[] = data.weeklyPlan.filter((item) => item.date === today && !item.completed).map((item) => ({
+    id: item.id,
+    title: item.title,
+    category: item.category,
+    priority: item.priority,
+    estimatedMinutes: item.estimatedMinutes,
+    xp: PRIORITY_XP[item.priority],
+    recurring: false,
+    completed: false,
+    scheduledDate: today,
+  }));
+  const carryOver = dedupeTasks([...scheduled, ...carryOverTasks(data)]).slice(0, 6);
   const activePlan = generateLocalPlan({
     profile: data.profile,
     date: today,

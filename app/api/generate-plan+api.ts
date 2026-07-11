@@ -18,6 +18,17 @@ const requestSchema = z
     requestId: z.string().trim().min(8).max(120),
     clientId: z.string().trim().min(8).max(120),
     carryOver: z.array(storedTaskSchema).max(6).optional(),
+    context: z.object({
+      reason: z.string().trim().max(600).optional(),
+      minutesRemaining: z.number().int().min(5).max(720).optional(),
+      currentEnergy: z.enum(["baixa", "media", "alta"]).optional(),
+      preserveTaskIds: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+      learning: z.object({
+        topic: z.string().trim().min(2).max(160),
+        nextLesson: z.string().trim().min(2).max(160),
+        estimatedMinutes: z.number().int().min(5).max(180),
+      }).strict().optional(),
+    }).strict().optional(),
   })
   .strict();
 

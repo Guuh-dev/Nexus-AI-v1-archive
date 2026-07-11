@@ -11,24 +11,28 @@ import { NexusProvider, useNexus } from "@/providers/NexusProvider";
 export { RouteErrorBoundary as ErrorBoundary };
 
 function Navigation() {
-  const { colors, data } = useNexus();
-  const animation = data.preferences.reducedMotion ? "none" : "fade";
+  const { colors } = useNexus();
   return (
     <>
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+          animation: "fade",
+        }}
+      >
         <Stack.Screen name="index" />
         <Stack.Screen name="onboarding/index" />
+        <Stack.Screen name="discovery" />
+        <Stack.Screen name="professor-intake" />
         <Stack.Screen name="loading-plan" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="privacy" />
-        <Stack.Screen name="command-center" />
-        <Stack.Screen name="weekly-review" />
-        <Stack.Screen name="professor" />
+        <Stack.Screen name="customize" />
         <Stack.Screen name="widget-studio" />
-        <Stack.Screen name="weekly-planner" />
-        <Stack.Screen name="habits" />
         <Stack.Screen name="operations" />
-        <Stack.Screen name="memories" />
+        <Stack.Screen name="habits" />
+        <Stack.Screen name="week" />
+        <Stack.Screen name="privacy" />
         <Stack.Screen name="(tabs)" />
       </Stack>
       <NotificationBootstrap />
@@ -42,7 +46,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <NexusProvider>
-          <AppErrorBoundary><Navigation /></AppErrorBoundary>
+          <AppErrorBoundary>
+            <Navigation />
+          </AppErrorBoundary>
         </NexusProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

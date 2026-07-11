@@ -4,8 +4,8 @@ export function GET(): Response {
   return Response.json(
     {
       configured: Boolean(process.env.OPENROUTER_API_KEY),
-      primaryModel: PRIMARY_MODEL,
-      fallback: FREE_ROUTER,
+      primaryModel: FREE_ROUTER,
+      fallback: process.env.OPENROUTER_ALLOW_PAID_FALLBACK === "true" ? `${PRIMARY_MODEL} → plano local` : "plano local",
     },
     {
       headers: {

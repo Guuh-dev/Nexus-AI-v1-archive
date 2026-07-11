@@ -7,52 +7,96 @@ export const CATEGORIES = [
   "pessoal",
 ] as const;
 
+export const EVOLUTION_AREAS = [
+  "programacao",
+  "inteligencia_artificial",
+  "escola",
+  "carreira",
+  "freelance",
+  "dinheiro",
+  "empreendedorismo",
+  "comunicacao",
+  "ingles",
+  "criatividade",
+  "produtividade",
+  "disciplina",
+  "organizacao",
+  "saude_mental",
+  "saude_fisica",
+  "futebol",
+  "relacionamentos",
+  "autoconhecimento",
+] as const;
+
 export type Category = (typeof CATEGORIES)[number];
+export type EvolutionArea = (typeof EVOLUTION_AREAS)[number];
 export type Priority = "alta" | "media" | "baixa";
 export type PlanSource = "ai" | "offline";
 export type Intensity = "leve" | "equilibrado" | "intenso";
-export type AssistantTone = "direto" | "parceiro" | "treinador" | "mentor" | "analitico";
+export type AssistantTone = "direto" | "parceiro" | "treinador";
 export type FocusPeriod = "manha" | "tarde" | "noite" | "flexivel";
 export type SkillLevel = "iniciante" | "intermediario" | "avancado";
 export type EnergyLevel = "baixa" | "media" | "alta";
-export type ThemeId = "nexus" | "amoled" | "oneui" | "hud" | "pixel" | "cinematic" | "custom";
-export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-export type GamificationIntensity = "desativada" | "sutil" | "equilibrada" | "gamer" | "operacao" | "boss";
-export type LearningStyle = "pratica" | "visual" | "leitura" | "explicacao" | "mista";
-export type ProfessorMode = "especialista" | "variedade" | "nao_agora";
-export type DashboardPreset =
-  | "nexus-original"
+export type ThemeId =
+  | "nexus"
   | "amoled"
-  | "minimalista"
-  | "produtividade"
-  | "gamer"
-  | "pixel-command"
-  | "focus-first"
-  | "progress-first"
-  | "compacto"
-  | "cinematico"
-  | "personalizado";
-export type FocusMode = "pomodoro" | "profundo" | "fluxo" | "sprint" | "personalizado";
-export type ProgressShape = "barra" | "circulo" | "numero";
-export type WidgetStyle = "nexus" | "amoled" | "transparente" | "glass" | "pixel" | "minimalista" | "gamer" | "neon" | "mascot" | "privacy";
-export type WidgetSize = "1x1" | "2x1" | "2x2" | "3x2" | "4x1" | "4x2" | "4x3" | "4x4" | "5x2";
-export type FeatureKey =
-  | "brain"
-  | "replanning"
-  | "quickCapture"
-  | "weeklyReview"
-  | "commandCenter"
-  | "gamification"
-  | "focusOs"
-  | "widgetStudio"
-  | "weeklyPlanner"
-  | "habits"
-  | "operations"
-  | "livingMascot"
-  | "professor"
-  | "voiceCapture";
+  | "oneui"
+  | "hud"
+  | "aurora"
+  | "ocean"
+  | "ember"
+  | "rose"
+  | "monochrome"
+  | "custom";
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type LearningStyle = "visual" | "pratica" | "leitura" | "explicacao" | "mista";
+export type AccountabilityStyle = "gentil" | "direta" | "competitiva" | "analitica";
+export type ChallengeMode = "desativado" | "sutil" | "equilibrado" | "gamer" | "operacao" | "boss";
+export type ProfessorScope = "especifico" | "variedade" | "depois";
+export type ProfessorKnowledgeLevel = "zero" | "basico" | "intermediario" | "avancado";
+export type ProfessorVariant = "classic" | "emerald" | "gold" | "ice" | "rose";
+export type MascotId = "nexus" | "atlas" | "nova" | "byte" | "pulse";
+export type MascotSkin = "classic" | "shadow" | "galaxy" | "emerald" | "gold" | "ice" | "rose" | "professor";
 
-export type FeatureFlags = Record<FeatureKey, boolean>;
+export type EvolutionProfile = {
+  primaryAreas: EvolutionArea[];
+  secondaryAreas: EvolutionArea[];
+  customAreas: string[];
+  currentSituation: string;
+  desiredIdentity: string;
+  biggestObstacles: string[];
+  procrastinationTriggers: string[];
+  strengths: string[];
+  learningStyle: LearningStyle;
+  accountabilityStyle: AccountabilityStyle;
+  sessionLength: 15 | 25 | 45 | 60 | 90;
+  weeklyLearningMinutes: number;
+  challengeMode: ChallengeMode;
+  wantsBossChallenges: boolean;
+  professorScope: ProfessorScope;
+  professorTopics: string[];
+  professorOutcome: string;
+};
+
+export type ProfessorIntake = {
+  topic: string;
+  knowledgeLevel: ProfessorKnowledgeLevel;
+  knownConcepts: string;
+  previousAttempts: string;
+  desiredOutcome: string;
+  proofProject: string;
+  motivation: string;
+  deadline?: string;
+  weeklyMinutes: number;
+  sessionMinutes: 15 | 25 | 45 | 60 | 90;
+  resources: string[];
+  constraints: string[];
+  preferredMethods: string[];
+  includeInDailyPlan: boolean;
+  showLearningInWidget: boolean;
+  showProfessorInWidget: boolean;
+  createdAt: string;
+};
 
 export type Profile = {
   name: string;
@@ -71,19 +115,7 @@ export type Profile = {
   maxDailyTasks: number;
   intensity: Intensity;
   assistantTone: AssistantTone;
-  learningStyle: LearningStyle;
-  preferredSessionMinutes: number;
-  procrastinationTriggers: string[];
-  strongestMotivators: string[];
-  availableResources: string[];
-  accessibilityNeeds: string[];
-  gamificationIntensity: GamificationIntensity;
-  challengesEnabled: boolean;
-  bossesEnabled: boolean;
-  weeklyReviewDay: Weekday;
-  weeklyReviewTime: string;
-  professorMode: ProfessorMode;
-  learningGoal?: string;
+  evolution?: EvolutionProfile;
   createdAt: string;
   updatedAt: string;
 };
@@ -113,12 +145,8 @@ export type Task = {
   completedAt?: string;
   postponedFrom?: string;
   scheduledDate?: string;
-  dueDate?: string;
-  recurrence?: string;
-  source?: "plan" | "capture" | "habit" | "operation" | "professor";
   operationId?: string;
   habitId?: string;
-  completionToken?: string;
 };
 
 export type DailyPlan = {
@@ -143,44 +171,24 @@ export type AiDailyPlan = {
   totalEstimatedMinutes: number;
 };
 
+export type FocusMode = "pomodoro" | "profundo" | "fluxo" | "sprint" | "personalizado";
+export type AmbientSound = "nenhum" | "chuva" | "floresta" | "cafeteria" | "ruido_marrom" | "ruido_branco" | "espaco";
+
 export type FocusSession = {
   id: string;
   taskId?: string;
   taskTitle: string;
-  category?: Category;
-  mode?: FocusMode;
-  intention?: string;
-  measurableGoal?: string;
   plannedMinutes: number;
   elapsedSeconds: number;
-  totalFocusSeconds?: number;
-  pausedSeconds?: number;
-  interruptions?: number;
   xp: number;
   status: "completed" | "cancelled";
   startedAt: string;
   completedAt: string;
-  recovered?: boolean;
+  mode?: FocusMode;
+  intention?: string;
   reflection?: string;
-};
-
-export type ActiveFocusState = {
-  sessionId: string;
-  taskId?: string;
-  taskTitle: string;
+  ambientSound?: AmbientSound;
   category?: Category;
-  mode: FocusMode;
-  intention: string;
-  measurableGoal: string;
-  durationSeconds: number;
-  remainingSeconds: number;
-  totalFocusSeconds: number;
-  pausedSeconds: number;
-  interruptions: number;
-  status: "running" | "paused";
-  startedAt: string;
-  resumedAt?: string;
-  pausedAt?: string;
 };
 
 export type Achievement = {
@@ -189,7 +197,6 @@ export type Achievement = {
   description: string;
   icon: string;
   unlockedAt: string;
-  cosmeticId?: string;
 };
 
 export type DayHistory = {
@@ -203,184 +210,51 @@ export type DayHistory = {
   countedForStreak: boolean;
 };
 
-export type CoreAttributes = {
-  foco: number;
-  execucao: number;
-  consistencia: number;
-  disciplina: number;
-};
+export type WidgetSize = "1x1" | "2x1" | "2x2" | "3x2" | "4x1" | "4x2" | "4x3" | "4x4" | "5x2";
+export type WidgetStyle = "nexus" | "amoled" | "transparent" | "glass" | "pixel" | "minimal" | "gamer" | "privacy";
 
-export type Challenge = {
-  id: string;
-  type: "diario" | "semanal" | "especial" | "boss";
-  title: string;
-  description: string;
-  target: number;
-  progress: number;
-  xpReward: number;
-  cosmeticReward?: string;
-  expiresAt?: string;
-  completedAt?: string;
-};
-
-export type CosmeticUnlock = {
-  id: string;
-  kind: "tema" | "widget" | "mascote" | "acessorio" | "titulo" | "badge";
-  title: string;
-  unlockedAt: string;
-  equipped?: boolean;
-};
-
-export type BrainRole = "user" | "assistant" | "system";
-export type BrainMessage = {
-  id: string;
-  role: BrainRole;
-  content: string;
-  createdAt: string;
-  status?: "sending" | "streaming" | "complete" | "failed" | "cancelled";
-  regeneratedFrom?: string;
-  proposalId?: string;
-};
-
-export type BrainConversation = {
-  id: string;
-  title: string;
-  messages: BrainMessage[];
-  summary: string;
-  archived: boolean;
-  createdAt: string;
-  updatedAt: string;
-  tone: AssistantTone;
-  pinnedMemoryIds: string[];
-};
-
-export type BrainMemory = {
-  id: string;
-  kind: "mission" | "routine" | "preference" | "decision" | "pattern" | "learning" | "operation";
-  title: string;
-  content: string;
-  sourceConversationId?: string;
-  createdAt: string;
-  updatedAt: string;
-  enabled: boolean;
-  explicit: boolean;
-};
-
-export type BrainContextIndicator = {
-  key: string;
-  label: string;
-  detail: string;
-};
-
-export type ReplanProposal = {
-  id: string;
-  createdAt: string;
-  reason: string;
-  preservedTaskIds: string[];
-  postponedTaskIds: string[];
-  removedTaskIds: string[];
-  pendingTaskIds: string[];
-  newMainMission: MainMission;
-  proposedTasks: Task[];
-  previousMinutes: number;
-  proposedMinutes: number;
-  impact: string;
-  status: "draft" | "confirmed" | "cancelled";
-};
-
-export type QuickCaptureDraft = {
-  id: string;
-  rawText: string;
-  title: string;
-  description?: string;
-  category: Category;
-  priority: Priority;
-  estimatedMinutes: number;
-  scheduledDate?: string;
-  dueDate?: string;
-  recurrence?: string;
-  xp: number;
-  createdAt: string;
-};
-
-export type WeeklyReview = {
-  id: string;
-  weekStart: string;
-  weekEnd: string;
-  completionPercentage: number;
-  xpEarned: number;
-  focusMinutes: number;
-  streak: number;
-  categoryTotals: Partial<Record<Category, number>>;
-  bestPeriod: FocusPeriod;
-  mostPostponed: string[];
-  missionMinutes: number;
-  consistencyScore: number;
-  patterns: string[];
-  keep: string[];
-  reduce: string[];
-  redistribute: string[];
-  mainGoal: string;
-  recommendedDailyMinutes: number;
-  optionalChallenge?: string;
-  source: "ai" | "offline";
-  createdAt: string;
-};
-
-export type DashboardCardId = "mission" | "tasks" | "progress" | "focus" | "operation" | "professor" | "weekly" | "quickCapture" | "mascot";
-export type DashboardCardConfig = {
-  id: DashboardCardId;
-  visible: boolean;
-  size: "compacto" | "medio" | "grande";
-};
-
-export type CommandCenterPreferences = {
-  preset: DashboardPreset;
-  cards: DashboardCardConfig[];
-  density: "compacta" | "confortavel" | "espacosa";
-  glowIntensity: 0 | 1 | 2 | 3;
-  backgroundEffect: "none" | "grid" | "particles" | "gradient" | "scanlines";
-  animations: boolean;
-  mascotVisible: boolean;
-  detailLevel: "resumido" | "detalhado";
-  quickActions: Array<"capture" | "focus" | "brain" | "replan" | "operation" | "professor">;
-};
-
-export type WidgetInstancePreferences = {
-  id: string;
-  appWidgetId?: number;
-  name: string;
-  size: WidgetSize;
+export type WidgetPreferences = {
+  background: "solid" | "amoled" | "translucent";
   style: WidgetStyle;
-  accentColor: string;
-  opacity: number;
-  textScale: "pequeno" | "medio" | "grande";
-  rounded: "leve" | "media" | "forte";
-  glow: 0 | 1 | 2 | 3;
-  mascotId: string;
+  preferredSize: WidgetSize;
+  showMascot: boolean;
+  mascot: MascotId;
+  showProfessor: boolean;
+  showLearning: boolean;
   showMission: boolean;
   showTasks: boolean;
   showXp: boolean;
   showLevel: boolean;
+  taskCount: 1 | 2 | 3 | 4 | 5;
   showStreak: boolean;
-  showFocus: boolean;
-  showProgress: boolean;
-  taskCount: 0 | 1 | 2 | 3 | 4 | 5;
-  progressShape: ProgressShape;
+  progressStyle: "bar" | "circle" | "text" | "number";
   privacyMode: boolean;
-  tapAction: "today" | "brain" | "capture" | "focus" | "progress" | "operation";
-  updatedAt: string;
+  fontScale: "pequena" | "normal" | "grande";
+  opacity: number;
+  accentColor?: string;
 };
 
-export type WidgetPreferences = {
-  background: "solid" | "amoled" | "translucent";
-  showMascot: boolean;
-  showMission: boolean;
-  taskCount: 1 | 2 | 3;
-  showStreak: boolean;
-  progressStyle: "bar" | "text";
-  privacyMode: boolean;
-  instances: WidgetInstancePreferences[];
+export type DashboardSection = "mission" | "tasks" | "smart" | "quick" | "progress" | "operation" | "habits" | "message";
+export type DashboardPreferences = {
+  preset: "original" | "minimal" | "productivity" | "gamer" | "focus_first" | "progress_first" | "compact" | "cinematic" | "custom";
+  density: "compacta" | "confortavel" | "ampla";
+  glow: "desligado" | "sutil" | "medio" | "intenso";
+  backgroundEffect: "nenhum" | "grade" | "estrelas" | "aurora" | "scanlines";
+  sections: DashboardSection[];
+  hiddenSections: DashboardSection[];
+};
+
+export type MascotPreferences = {
+  primary: "nexus";
+  companion: Exclude<MascotId, "nexus">;
+  showCompanion: boolean;
+  speechEnabled: boolean;
+  unlocked: MascotId[];
+  skin: MascotSkin;
+  unlockedSkins: MascotSkin[];
+  accessories: string[];
+  equippedAccessory?: string;
+  professorVariant: ProfessorVariant;
 };
 
 export type Preferences = {
@@ -391,10 +265,29 @@ export type Preferences = {
   reducedMotion: boolean;
   notificationEnabled: boolean;
   notificationTime: string;
+  gamificationMode: ChallengeMode;
+  dashboard: DashboardPreferences;
+  mascot: MascotPreferences;
   widget: WidgetPreferences;
-  featureFlags: FeatureFlags;
-  commandCenter: CommandCenterPreferences;
-  ambientSoundsEnabled: boolean;
+};
+
+export type ProgressAttributes = {
+  foco: number;
+  execucao: number;
+  consistencia: number;
+  disciplina: number;
+};
+
+export type Challenge = {
+  id: string;
+  title: string;
+  description: string;
+  type: "daily" | "weekly" | "boss";
+  target: number;
+  progress: number;
+  xpReward: number;
+  completed: boolean;
+  expiresAt: string;
 };
 
 export type ProgressState = {
@@ -403,40 +296,123 @@ export type ProgressState = {
   bestStreak: number;
   focusSessions: FocusSession[];
   achievements: Achievement[];
-  attributes: CoreAttributes;
+  attributes: ProgressAttributes;
   challenges: Challenge[];
-  cosmetics: CosmeticUnlock[];
-  equippedTitle?: string;
-  mascotLevel: number;
 };
 
-export type Habit = {
+export type ChatRole = "user" | "assistant" | "system";
+export type ChatKind = "brain" | "professor";
+export type AssistantActionType = "replan" | "create_task" | "create_roadmap" | "update_goal" | "start_operation";
+
+export type AssistantAction = {
+  id: string;
+  type: AssistantActionType;
+  title: string;
+  description: string;
+  payload: Record<string, unknown>;
+  status: "proposed" | "accepted" | "rejected";
+};
+
+export type ChatMessage = {
+  id: string;
+  role: ChatRole;
+  content: string;
+  createdAt: string;
+  actions?: AssistantAction[];
+  failed?: boolean;
+};
+
+export type ChatThread = {
+  id: string;
+  kind: ChatKind;
+  title: string;
+  messages: ChatMessage[];
+  summary: string;
+  createdAt: string;
+  updatedAt: string;
+  archived: boolean;
+};
+
+export type MemoryKind = "goal" | "preference" | "decision" | "pattern" | "obstacle" | "learning" | "fact";
+export type MemoryItem = {
+  id: string;
+  kind: MemoryKind;
+  content: string;
+  sourceThreadId?: string;
+  confidence: number;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type BrainState = {
+  threads: ChatThread[];
+  memories: MemoryItem[];
+  activeBrainThreadId?: string;
+  activeProfessorThreadId?: string;
+};
+
+export type RoadmapLesson = {
   id: string;
   title: string;
-  description?: string;
-  category: Category;
-  frequency: "diaria" | "semanal" | "personalizada";
-  days: Weekday[];
-  time?: string;
-  weeklyTarget: number;
-  currentWeekCount: number;
-  streak: number;
-  bestStreak: number;
-  difficulty: "leve" | "media" | "alta";
-  reminders: boolean;
-  pausedUntil?: string;
-  recoveryDays: number;
+  description: string;
+  estimatedMinutes: number;
+  completed: boolean;
+  completedAt?: string;
+};
+
+export type RoadmapPhase = {
+  id: string;
+  title: string;
+  objective: string;
+  order: number;
+  lessons: RoadmapLesson[];
+};
+
+export type LearningRoadmap = {
+  id: string;
+  topic: string;
+  outcome: string;
+  currentLevel: SkillLevel;
+  weeklyMinutes: number;
+  intake?: ProfessorIntake;
+  phases: RoadmapPhase[];
+  status: "active" | "paused" | "completed";
   createdAt: string;
-  history: Array<{ date: string; completed: boolean }>;
+  updatedAt: string;
+};
+
+export type LearningState = {
+  professorEnabled: boolean;
+  roadmaps: LearningRoadmap[];
+  pendingTopics: string[];
+  activeRoadmapId?: string;
+  lastCheckInAt?: string;
+};
+
+export type WeeklyReview = {
+  id: string;
+  weekStart: string;
+  weekEnd: string;
+  completionPercentage: number;
+  xpEarned: number;
+  focusMinutes: number;
+  consistencyScore: number;
+  highlights: string[];
+  patterns: string[];
+  keep: string[];
+  cut: string[];
+  nextWeekFocus: string;
+  challenge: string;
+  source: "ai" | "local";
+  createdAt: string;
 };
 
 export type OperationPhase = {
   id: string;
   title: string;
-  description: string;
-  order: number;
   completed: boolean;
-  milestone?: string;
+  milestone: string;
 };
 
 export type Operation = {
@@ -444,53 +420,35 @@ export type Operation = {
   title: string;
   objective: string;
   deadline: string;
-  status: "planejada" | "ativa" | "pausada" | "concluida" | "cancelada";
+  status: "active" | "paused" | "completed";
   phases: OperationPhase[];
-  relatedTaskIds: string[];
-  progress: number;
-  risk: "baixo" | "medio" | "alto";
   specialXp: number;
-  finalChallenge?: string;
-  closureReport?: string;
   createdAt: string;
-  updatedAt: string;
+  completedAt?: string;
 };
 
-export type ProfessorRoadmapStep = {
+export type Habit = {
   id: string;
   title: string;
-  description: string;
-  order: number;
-  status: "bloqueado" | "disponivel" | "em_progresso" | "concluido";
+  category: Category;
+  activeDays: Weekday[];
+  targetPerWeek: number;
+  reminderTime?: string;
+  currentStreak: number;
+  bestStreak: number;
+  completedDates: string[];
+  pausedUntil?: string;
+  createdAt: string;
+};
+
+export type WeeklyPlanItem = {
+  id: string;
+  date: string;
+  title: string;
+  category: Category;
   estimatedMinutes: number;
-  masteryScore: number;
-  lessons: string[];
-  exercises: string[];
-  project?: string;
-  reviewAt?: string;
-};
-
-export type ProfessorState = {
-  enabled: boolean;
-  mascotId: string;
-  mode: ProfessorMode;
-  learningGoal?: string;
-  currentLevel: SkillLevel;
-  targetDescription?: string;
-  roadmap: ProfessorRoadmapStep[];
-  currentStepId?: string;
-  masteryScore: number;
-  lastSessionAt?: string;
-  notes: string[];
-  createdAt?: string;
-  updatedAt?: string;
-};
-
-export type MascotState = {
-  activeMascotId: string;
-  unlockedMascotIds: string[];
-  equippedAccessories: string[];
-  mood: "idle" | "focused" | "celebrating" | "sleeping" | "concerned" | "offline" | "boss";
+  priority: Priority;
+  completed: boolean;
 };
 
 export type AppData = {
@@ -498,49 +456,63 @@ export type AppData = {
   installationId: string;
   profile?: Profile;
   onboardingCompleted: boolean;
+  discoveryCompleted: boolean;
   onboardingDraft: OnboardingDraft;
   activePlan?: DailyPlan;
   history: DayHistory[];
   recurringTasks: Task[];
   preferences: Preferences;
   progress: ProgressState;
+  brain: BrainState;
+  learning: LearningState;
+  weeklyReviews: WeeklyReview[];
+  operations: Operation[];
+  habits: Habit[];
+  weeklyPlan: WeeklyPlanItem[];
   lastGeneratedDate?: string;
   lastAiAttemptDate?: string;
   corruptionWarnings: string[];
-  brainConversations: BrainConversation[];
-  brainMemories: BrainMemory[];
-  activeConversationId?: string;
-  pendingReplan?: ReplanProposal;
-  quickCaptureDrafts: QuickCaptureDraft[];
-  weeklyReviews: WeeklyReview[];
-  activeFocus?: ActiveFocusState;
-  habits: Habit[];
-  operations: Operation[];
-  professor: ProfessorState;
-  mascot: MascotState;
-  processedActionIds: string[];
-  lastMigrationBackupAt?: string;
 };
 
 export type WidgetPayload = {
-  schemaVersion?: number;
   date: string;
   mainMission: string;
-  tasks: Array<{ id: string; title: string; completed: boolean; xp?: number }>;
+  tasks: Array<{
+    id: string;
+    title: string;
+    completed: boolean;
+  }>;
   completedCount: number;
   totalCount: number;
   streak: number;
-  totalXp?: number;
-  level?: number;
-  focusMinutes?: number;
-  activeOperation?: string;
-  instances?: WidgetInstancePreferences[];
+  totalXp: number;
+  level: number;
+  focusMinutes: number;
+  learning?: {
+    topic: string;
+    nextLesson: string;
+    estimatedMinutes: number;
+    progress: number;
+  };
   appearance?: {
     background: WidgetPreferences["background"];
+    style: WidgetStyle;
+    preferredSize: WidgetSize;
     showMascot: boolean;
+    mascot: MascotId;
+    showProfessor: boolean;
+    showLearning: boolean;
+    professorVariant: ProfessorVariant;
+    skin: MascotSkin;
+    accessory?: string;
     showMission: boolean;
+    showTasks: boolean;
+    showXp: boolean;
+    showLevel: boolean;
     showStreak: boolean;
     progressStyle: WidgetPreferences["progressStyle"];
+    fontScale: WidgetPreferences["fontScale"];
+    opacity: number;
     accentColor: string;
   };
 };
@@ -551,19 +523,46 @@ export type PlanRequest = {
   requestId: string;
   clientId: string;
   carryOver?: Task[];
+  context?: {
+    reason?: string;
+    minutesRemaining?: number;
+    currentEnergy?: EnergyLevel;
+    preserveTaskIds?: string[];
+    learning?: {
+      topic: string;
+      nextLesson: string;
+      estimatedMinutes: number;
+    };
+  };
 };
 
 export type PlanResponse = {
   plan: DailyPlan;
   warning?: string;
-  meta?: { model: string; reasoningTokens?: number; repaired: boolean };
+  meta?: {
+    model: string;
+    reasoningTokens?: number;
+    repaired: boolean;
+  };
 };
 
-export type NexusAiKind = "brain" | "quick_capture" | "replan" | "weekly_review" | "professor" | "habit_suggestion";
-export type NexusAiRequest = {
-  kind: NexusAiKind;
+export type AssistantRequest = {
+  mode: "brain" | "professor" | "roadmap" | "capture" | "weekly_review";
   requestId: string;
   clientId: string;
-  payload: unknown;
-  context?: unknown;
+  message: string;
+  profile: Profile;
+  context: Record<string, unknown>;
+};
+
+export type AssistantResponse = {
+  message: string;
+  title?: string;
+  memories?: Array<Pick<MemoryItem, "kind" | "content" | "confidence">>;
+  actions?: Array<Omit<AssistantAction, "id" | "status">>;
+  roadmap?: LearningRoadmap;
+  capture?: Omit<Task, "id" | "completed" | "completedAt"> & { scheduledDate?: string };
+  weeklyReview?: WeeklyReview;
+  warning?: string;
+  meta?: { model: string; reasoningTokens?: number };
 };

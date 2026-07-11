@@ -1,158 +1,125 @@
 import { useMemo, useState } from "react";
-import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import { CompanionMascot } from "@/components/CompanionMascot";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PixelMascot } from "@/components/PixelMascot";
+import { RouteErrorBoundary } from "@/components/ErrorBoundary";
 import { Card } from "@/components/ui/Card";
+import { ChoiceChip } from "@/components/ui/ChoiceChip";
+import { Field } from "@/components/ui/Field";
 import { NexusButton } from "@/components/ui/NexusButton";
 import { NexusText } from "@/components/ui/NexusText";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Screen } from "@/components/ui/Screen";
-import { RouteErrorBoundary } from "@/components/ErrorBoundary";
+import { roadmapProgress } from "@/features/learning/roadmap";
 import { useNexus } from "@/providers/NexusProvider";
+import type { ChatKind, ChatThread } from "@/types";
 
 export { RouteErrorBoundary as ErrorBoundary };
 
+type ViewMode = "home" | "chat" | "memory" | "roadmaps";
+
 export default function BrainScreen() {
   const {
-    data, colors, brainGenerating, createConversation, selectConversation, renameConversation,
-    archiveConversation, deleteConversation, sendBrainMessage, regenerateLastBrainAnswer, cancelBrain,
+    data, colors, assistantBusy, createThread, selectThread, renameThread, archiveThread, deleteThread, sendChatMessage,
+    deleteMemory, toggleMemoryPinned, applyAssistantAction, toggleRoadmapLesson, setActiveRoadmap, cancelAssistant,
   } = useNexus();
-  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<ChatKind>("brain");
+  const [mode, setMode] = useState<ViewMode>("home");
   const [message, setMessage] = useState("");
-  const [showLibrary, setShowLibrary] = useState(false);
-  const [renameOpen, setRenameOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [roadmapTopic, setRoadmapTopic] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ChatThread | null>(null);
+  const [renameTarget, setRenameTarget] = useState<ChatThread | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const active = data.brainConversations.find((item) => item.id === data.activeConversationId);
-  const conversations = useMemo(() => data.brainConversations
-    .filter((item) => !item.archived && (!query.trim() || `${item.title} ${item.summary}`.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR"))))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [data.brainConversations, query]);
-  const contextLabels = [
-    data.profile?.mainGoal ? "Missão" : null,
-    data.activePlan ? "Plano de hoje" : null,
-    data.history.length ? `${data.history.length} dias` : null,
-    data.progress.focusSessions.length ? "Foco" : null,
-    data.brainMemories.filter((item) => item.enabled).length ? `${data.brainMemories.filter((item) => item.enabled).length} memórias` : null,
-  ].filter(Boolean) as string[];
+  const [showArchived, setShowArchived] = useState(false);
+  const activeId = kind === "brain" ? data.brain.activeBrainThreadId : data.brain.activeProfessorThreadId;
+  const active = data.brain.threads.find((thread) => thread.id === activeId && thread.kind === kind);
+  const threads = useMemo(() => data.brain.threads.filter((thread) => thread.kind === kind && thread.archived === showArchived && (!search.trim() || `${thread.title} ${thread.messages.map((item) => item.content).join(" ")}`.toLocaleLowerCase("pt-BR").includes(search.toLocaleLowerCase("pt-BR")))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [data.brain.threads, kind, search, showArchived]);
 
-  const ensureConversation = () => {
-    if (active) return active.id;
-    return createConversation();
-  };
-  const submit = () => {
-    const clean = message.trim();
-    if (!clean || brainGenerating) return;
-    const id = ensureConversation();
-    setMessage("");
-    void sendBrainMessage(clean, id);
-  };
+  const changeKind = (next: ChatKind) => { setKind(next); setMode("home"); setMessage(""); };
+  const openThread = (thread: ChatThread) => { selectThread(thread.kind, thread.id); setMode("chat"); };
+  const newThread = () => { const id = createThread(kind); selectThread(kind, id); setMode("chat"); };
+  const send = () => { const clean = message.trim(); if (!active || !clean || assistantBusy) return; setMessage(""); void sendChatMessage(active.id, clean); };
 
-  if (!data.preferences.featureFlags.brain) return <Screen scroll={false}><View style={styles.disabled}><PixelMascot state="sleeping" size={72} /><NexusText variant="title">Nexus Brain desativado</NexusText><NexusText secondary style={styles.center}>Ative o módulo na Central Nexus. Suas conversas e memórias continuam guardadas.</NexusText><NexusButton label="Abrir Central" onPress={() => router.push("/(tabs)/profile")} /></View></Screen>;
+  if (mode === "chat" && active) {
+    return (
+      <Screen>
+        <View style={styles.chatHeader}>
+          <Pressable accessibilityRole="button" onPress={() => setMode("home")} style={[styles.backButton, { borderColor: colors.border }]}><NexusText>‹</NexusText></Pressable>
+          {kind === "brain" ? <PixelMascot state={assistantBusy ? "thinking" : "idle"} size={44} /> : <CompanionMascot mascot="atlas" state={assistantBusy ? "thinking" : "idle"} size={44} />}
+          <View style={styles.flex}><NexusText variant="title" numberOfLines={1}>{active.title}</NexusText><NexusText variant="mono" color={assistantBusy ? colors.warning : colors.success}>{assistantBusy ? "PENSANDO" : kind === "brain" ? "BRAIN ONLINE" : "PROFESSOR ONLINE"}</NexusText></View>
+        </View>
+        <View style={styles.messages}>
+          {active.messages.map((item) => (
+            <View key={item.id} style={[styles.message, item.role === "user" ? styles.userMessage : styles.assistantMessage, { backgroundColor: item.role === "user" ? `${colors.primary}22` : colors.surface, borderColor: item.role === "user" ? `${colors.primary}66` : colors.border }]}>
+              <NexusText variant="mono" color={item.role === "user" ? colors.primarySoft : kind === "professor" ? colors.warning : colors.success}>{item.role === "user" ? "VOCÊ" : kind === "professor" ? "ATLAS" : "NEXUS"}</NexusText>
+              <NexusText>{item.content}</NexusText>
+              {item.actions?.map((action) => (
+                <Card key={action.id} style={[styles.actionCard, { borderColor: `${colors.primary}55` }]}>
+                  <NexusText variant="mono" color={colors.primarySoft}>AÇÃO PROPOSTA</NexusText><NexusText variant="subtitle">{action.title}</NexusText><NexusText variant="caption" secondary>{action.description}</NexusText>
+                  {action.status === "proposed" ? <View style={styles.actionButtons}><NexusButton label="Não aplicar" variant="ghost" onPress={() => void applyAssistantAction(active.id, action.id, false)} style={styles.flex} /><NexusButton label="Confirmar" onPress={() => void applyAssistantAction(active.id, action.id, true)} style={styles.flex} /></View> : <NexusText variant="caption" color={action.status === "accepted" ? colors.success : colors.textSecondary}>{action.status === "accepted" ? "✓ Ação confirmada" : "Ação recusada"}</NexusText>}
+                </Card>
+              ))}
+            </View>
+          ))}
+          {assistantBusy ? <Card style={styles.thinking}><View style={styles.thinkingRow}>{kind === "professor" ? <CompanionMascot mascot="atlas" state="thinking" size={34} /> : <PixelMascot state="thinking" size={34} />}<View style={styles.flex}><NexusText variant="subtitle">Analisando seu contexto...</NexusText><NexusText variant="caption" secondary>Histórico, padrões e tempo disponível.</NexusText></View></View><NexusButton label="Cancelar" variant="ghost" onPress={cancelAssistant} /></Card> : null}
+        </View>
+        <View style={[styles.composer, { borderTopColor: colors.border }]}>
+          <Field label={kind === "professor" ? "Pergunte ou conte como foi a prática" : "Converse com seu copiloto"} value={message} onChangeText={setMessage} multiline maxLength={4000} placeholder={kind === "professor" ? "Quero aprender React do zero e criar algo real..." : "Estou cansado hoje. Reorganiza sem abandonar a missão."} />
+          <NexusButton label={assistantBusy ? "Aguarde" : "Enviar"} icon="↑" onPress={send} disabled={assistantBusy || !message.trim()} fullWidth />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <>
       <Screen>
-        <View style={styles.header}>
-          <View style={styles.brand}>
-            <PixelMascot state={brainGenerating ? "focused" : "idle"} size={52} />
-            <View style={styles.flex}>
-              <NexusText variant="mono" color={colors.primarySoft}>NEXUS BRAIN</NexusText>
-              <NexusText variant="title">Seu copiloto com memória.</NexusText>
-            </View>
-          </View>
-          <View style={styles.headerButtons}>
-            <NexusButton label="Conversas" icon="☰" variant="secondary" compact onPress={() => setShowLibrary(true)} />
-            <NexusButton label="Novo" icon="＋" compact onPress={() => createConversation()} />
-          </View>
+        <View style={styles.hero}>
+          <View style={styles.flex}><NexusText variant="mono" color={colors.primarySoft}>NEXUS INTELLIGENCE</NexusText><NexusText variant="display">{mode === "memory" ? "Memória sob seu controle." : mode === "roadmaps" ? "Trilhas de domínio." : "Um cérebro para sua missão."}</NexusText></View>
+          {kind === "brain" ? <PixelMascot state="idle" size={58} /> : <CompanionMascot mascot="atlas" state="idle" size={60} />}
         </View>
+        <View style={styles.tabs}><ChoiceChip label="Copiloto" selected={kind === "brain"} onPress={() => changeKind("brain")} /><ChoiceChip label="Professor" selected={kind === "professor"} onPress={() => changeKind("professor")} /><ChoiceChip label={`Memórias ${data.brain.memories.length}`} selected={mode === "memory"} onPress={() => setMode(mode === "memory" ? "home" : "memory")} /><ChoiceChip label="Roadmaps" selected={mode === "roadmaps"} onPress={() => setMode(mode === "roadmaps" ? "home" : "roadmaps")} /></View>
 
-        <Card style={styles.contextCard}>
-          <View style={styles.rowBetween}>
-            <View style={styles.flex}>
-              <NexusText variant="mono" color={colors.success}>CONTEXTO ATIVO</NexusText>
-              <NexusText variant="caption" secondary>Somente um pacote compacto e relevante é enviado temporariamente à IA.</NexusText>
-            </View>
-            <Pressable onPress={() => router.push("/memories")} style={styles.linkButton}><NexusText color={colors.primarySoft}>Revisar</NexusText></Pressable>
-          </View>
-          <View style={styles.chips}>{contextLabels.map((label) => <View key={label} style={[styles.chip, { backgroundColor: `${colors.primary}16`, borderColor: `${colors.primary}44` }]}><NexusText variant="caption">{label}</NexusText></View>)}</View>
-        </Card>
+        {mode === "memory" ? <View style={styles.section}>
+          <Card style={[styles.memoryIntro, { backgroundColor: `${colors.primary}0E` }]}><NexusText variant="subtitle">Você manda na memória.</NexusText><NexusText variant="caption" secondary>Fixe o que nunca deve ser esquecido ou exclua qualquer item. As conversas continuam disponíveis separadamente.</NexusText></Card>
+          {data.brain.memories.length ? data.brain.memories.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)).map((memory) => <Card key={memory.id} style={styles.memoryCard}><View style={styles.row}><NexusText variant="mono" color={colors.primarySoft}>{memory.kind.toUpperCase()}</NexusText><NexusText color={memory.pinned ? colors.warning : colors.textSecondary}>{memory.pinned ? "★" : "☆"}</NexusText></View><NexusText>{memory.content}</NexusText><View style={styles.actionButtons}><NexusButton label={memory.pinned ? "Desafixar" : "Fixar"} variant="ghost" onPress={() => toggleMemoryPinned(memory.id)} style={styles.flex} /><NexusButton label="Esquecer" variant="ghost" onPress={() => deleteMemory(memory.id)} style={styles.flex} /></View></Card>) : <Empty title="Nenhuma memória extra ainda" text="As memórias úteis aparecerão conforme você conversa. Seu perfil e histórico já fazem parte do contexto." mascot="byte" />}
+        </View> : null}
 
-        {active ? (
-          <>
-            <View style={styles.chatHeader}>
-              <Pressable onPress={() => { setRenameValue(active.title); setRenameOpen(true); }} style={styles.flex}>
-                <NexusText variant="title" numberOfLines={1}>{active.title}</NexusText>
-                <NexusText variant="caption" secondary>{active.messages.length} mensagens • toque para renomear</NexusText>
-              </Pressable>
-              <Pressable onPress={() => archiveConversation(active.id, true)} style={styles.iconButton}><NexusText>⌁</NexusText></Pressable>
-              <Pressable onPress={() => deleteConversation(active.id)} style={styles.iconButton}><NexusText color={colors.danger}>×</NexusText></Pressable>
-            </View>
-            <View style={styles.messages}>
-              {active.messages.length === 0 ? (
-                <Card style={[styles.emptyChat, { borderColor: `${colors.primary}44` }]}>
-                  <NexusText variant="display">O que está pegando hoje?</NexusText>
-                  <NexusText secondary>Peça para reorganizar o dia, analisar progresso, transformar uma ideia em tarefa ou proteger sua missão quando a energia cair.</NexusText>
-                  <View style={styles.suggestions}>
-                    {["Estou cansado. Reduz meu plano sem abandonar a missão.", "Qual é o próximo passo mais importante?", "Analise meu padrão de adiamentos."].map((text) => (
-                      <Pressable key={text} onPress={() => setMessage(text)} style={[styles.suggestion, { borderColor: colors.border }]}><NexusText variant="caption">{text}</NexusText></Pressable>
-                    ))}
-                  </View>
-                </Card>
-              ) : active.messages.map((item) => (
-                <View key={item.id} style={[styles.bubble, item.role === "user" ? styles.userBubble : styles.aiBubble, { backgroundColor: item.role === "user" ? `${colors.primary}25` : colors.surface, borderColor: item.role === "user" ? `${colors.primary}55` : colors.border }]}>
-                  <NexusText variant="mono" color={item.role === "user" ? colors.primarySoft : colors.success}>{item.role === "user" ? "VOCÊ" : "NEXUS"}</NexusText>
-                  <NexusText>{item.content || (item.status === "streaming" ? "Pensando…" : "")}</NexusText>
-                  {item.status === "cancelled" ? <NexusText variant="caption" secondary>Resposta interrompida</NexusText> : null}
-                </View>
-              ))}
-            </View>
-          </>
-        ) : (
-          <Card style={styles.emptyChat}><NexusText variant="display">Uma nova conversa, sem amnésia.</NexusText><NexusText secondary>As conversas ficam organizadas localmente. Memórias compartilhadas podem ser revisadas e apagadas por você.</NexusText><NexusButton label="Começar conversa" onPress={() => createConversation()} /></Card>
-        )}
+        {mode === "roadmaps" ? <View style={styles.section}>
+          <Card style={styles.roadmapCreator}><View style={styles.row}><CompanionMascot mascot="atlas" state="thinking" size={52} /><View style={styles.flex}><NexusText variant="title">Novo domínio</NexusText><NexusText variant="caption" secondary>Antes do roadmap, Atlas mede seu nível, objetivo, recursos e limitações.</NexusText></View></View><Field label="O que quer aprender?" value={roadmapTopic} onChangeText={setRoadmapTopic} maxLength={160} placeholder="Escreva aqui ou veja sugestões na entrevista" /><NexusButton label={roadmapTopic.trim() ? "Começar entrevista" : "Ver sugestões do Atlas"} onPress={() => { const topic = roadmapTopic.trim(); setRoadmapTopic(""); router.push(topic ? { pathname: "/professor-intake", params: { topic } } : "/professor-intake"); }} fullWidth /></Card>
+          {data.learning.pendingTopics.length ? <Card style={styles.roadmapCreator}><NexusText variant="mono" color={colors.primarySoft}>DIAGNÓSTICOS PENDENTES</NexusText><NexusText variant="caption" secondary>Você escolheu várias áreas. Atlas entrevistará uma por vez para não criar roadmaps genéricos.</NexusText><View style={styles.tabs}>{data.learning.pendingTopics.map((topic) => <ChoiceChip key={topic} label={topic} selected={false} onPress={() => router.push({ pathname: "/professor-intake", params: { topic } })} />)}</View></Card> : null}
+          {data.learning.roadmaps.map((roadmap) => { const progress = roadmapProgress(roadmap); const activeRoadmap = data.learning.activeRoadmapId === roadmap.id; return <Card key={roadmap.id} style={[styles.roadmap, { borderColor: activeRoadmap ? colors.primary : colors.border }]}><View style={styles.row}><View style={styles.flex}><NexusText variant="mono" color={activeRoadmap ? colors.primarySoft : colors.textSecondary}>{activeRoadmap ? "ROADMAP ATIVO" : roadmap.status.toUpperCase()}</NexusText><NexusText variant="title">{roadmap.topic}</NexusText></View><NexusText variant="title">{progress.percentage}%</NexusText></View><NexusText variant="caption" secondary>{roadmap.outcome}</NexusText><ProgressBar progress={progress.percentage / 100} /><NexusText variant="caption" secondary>{progress.completed}/{progress.total} lições • {roadmap.weeklyMinutes} min/semana</NexusText>{roadmap.phases.map((phase) => <View key={phase.id} style={styles.phase}><NexusText variant="subtitle">{phase.order + 1}. {phase.title}</NexusText><NexusText variant="caption" secondary>{phase.objective}</NexusText>{phase.lessons.map((lesson) => <Pressable key={lesson.id} accessibilityRole="checkbox" accessibilityState={{ checked: lesson.completed }} onPress={() => toggleRoadmapLesson(roadmap.id, lesson.id)} style={[styles.lesson, { borderColor: colors.border }]}><NexusText color={lesson.completed ? colors.success : colors.primarySoft}>{lesson.completed ? "✓" : "○"}</NexusText><View style={styles.flex}><NexusText variant="caption">{lesson.title}</NexusText><NexusText variant="caption" secondary>{lesson.estimatedMinutes} min</NexusText></View></Pressable>)}</View>)}{!activeRoadmap ? <NexusButton label="Tornar principal" variant="secondary" onPress={() => setActiveRoadmap(roadmap.id)} fullWidth /> : null}</Card>; })}
+        </View> : null}
 
-        <Card elevated style={styles.composer}>
-          <TextInput
-            value={message}
-            onChangeText={setMessage}
-            placeholder="Converse com o Nexus…"
-            placeholderTextColor={colors.textSecondary}
-            multiline
-            maxLength={4000}
-            style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}
-            accessibilityLabel="Mensagem para o Nexus Brain"
-          />
-          <View style={styles.composerActions}>
-            {brainGenerating ? <NexusButton label="Cancelar" variant="danger" compact onPress={cancelBrain} /> : <NexusButton label="Regenerar" variant="ghost" compact disabled={!active?.messages.some((item) => item.role === "user")} onPress={() => void regenerateLastBrainAnswer(active?.id)} />}
-            <NexusButton label="Enviar" icon="↑" compact disabled={!message.trim() || brainGenerating} onPress={submit} />
-          </View>
-          <NexusText variant="caption" secondary>A IA pode sugerir mudanças, mas tarefas e planos só mudam após sua confirmação.</NexusText>
-        </Card>
-      </Screen>
-
-      <Modal visible={showLibrary} transparent animationType="fade" onRequestClose={() => setShowLibrary(false)}>
-        <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>
-          <Card elevated style={styles.library}>
-            <View style={styles.rowBetween}><NexusText variant="title">Conversas</NexusText><Pressable onPress={() => setShowLibrary(false)} style={styles.iconButton}><NexusText variant="title">×</NexusText></Pressable></View>
-            <TextInput value={query} onChangeText={setQuery} placeholder="Pesquisar conversas" placeholderTextColor={colors.textSecondary} style={[styles.search, { color: colors.text, borderColor: colors.border }]} />
-            <View style={styles.libraryList}>
-              {conversations.map((item) => <Pressable key={item.id} onPress={() => { selectConversation(item.id); setShowLibrary(false); }} style={[styles.conversationRow, { borderColor: item.id === active?.id ? colors.primary : colors.border }]}><View style={styles.flex}><NexusText variant="subtitle" numberOfLines={1}>{item.title}</NexusText><NexusText variant="caption" secondary numberOfLines={2}>{item.summary || `${item.messages.length} mensagens`}</NexusText></View><NexusText secondary>›</NexusText></Pressable>)}
-              {conversations.length === 0 ? <NexusText secondary>Nenhuma conversa encontrada.</NexusText> : null}
-            </View>
-            <NexusButton label="Nova conversa" icon="＋" onPress={() => { createConversation(); setShowLibrary(false); }} />
+        {mode === "home" ? <>
+          <Card style={[styles.modeCard, { backgroundColor: kind === "brain" ? `${colors.primary}0E` : `${colors.warning}0D`, borderColor: kind === "brain" ? `${colors.primary}44` : `${colors.warning}44` }]}>
+            <View style={styles.row}>{kind === "brain" ? <PixelMascot state="idle" size={50} /> : <CompanionMascot mascot="atlas" state="idle" size={52} />}<View style={styles.flex}><NexusText variant="mono" color={kind === "brain" ? colors.primarySoft : colors.warning}>{kind === "brain" ? "COPILOTO PESSOAL" : "MENTOR DE APRENDIZADO"}</NexusText><NexusText variant="title">{kind === "brain" ? "Contexto, não conversa genérica." : "Aprenda, pratique, prove domínio."}</NexusText></View></View>
+            <NexusText secondary>{kind === "brain" ? "O Brain conhece sua missão, progresso, adiamentos, foco, energia e memórias aprovadas." : "O Atlas cria roadmaps, acompanha lições e mantém conversas antigas para continuar exatamente de onde você parou."}</NexusText>
+            <NexusButton label={kind === "brain" ? "Nova conversa" : "Nova aula"} icon="＋" onPress={newThread} fullWidth />
           </Card>
-        </View>
-      </Modal>
-
-      <Modal visible={renameOpen} transparent animationType="fade" onRequestClose={() => setRenameOpen(false)}>
-        <View style={[styles.overlay, { backgroundColor: colors.overlay }]}><Card elevated style={styles.renameCard}><NexusText variant="title">Renomear conversa</NexusText><TextInput value={renameValue} onChangeText={setRenameValue} maxLength={120} style={[styles.search, { color: colors.text, borderColor: colors.border }]} /><View style={styles.composerActions}><NexusButton label="Cancelar" variant="ghost" onPress={() => setRenameOpen(false)} style={styles.flex} /><NexusButton label="Salvar" onPress={() => { if (active) renameConversation(active.id, renameValue); setRenameOpen(false); }} style={styles.flex} /></View></Card></View>
-      </Modal>
+          <View style={styles.section}><View style={styles.sectionHeader}><NexusText variant="title">Conversas</NexusText><ChoiceChip label={showArchived ? "Arquivadas" : `${threads.length} ativas`} selected={showArchived} onPress={() => setShowArchived((value) => !value)} /></View><Field label="Buscar no histórico" value={search} onChangeText={setSearch} placeholder="Título ou mensagem..." maxLength={100} />
+            {threads.length ? threads.map((thread) => <Pressable key={thread.id} onPress={() => openThread(thread)} style={[styles.thread, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={[styles.threadIcon, { backgroundColor: `${colors.primary}18` }]}>{thread.kind === "brain" ? <PixelMascot size={32} /> : <CompanionMascot mascot="atlas" size={32} />}</View><View style={styles.flex}><NexusText variant="subtitle" numberOfLines={1}>{thread.title}</NexusText><NexusText variant="caption" secondary numberOfLines={2}>{thread.messages.at(-1)?.content ?? "Conversa vazia"}</NexusText></View><View style={styles.threadActions}><Pressable accessibilityLabel="Renomear conversa" onPress={(event) => { event.stopPropagation(); setRenameTarget(thread); setRenameValue(thread.title); }}><NexusText color={colors.primarySoft}>✎</NexusText></Pressable><Pressable accessibilityLabel="Arquivar conversa" onPress={(event) => { event.stopPropagation(); archiveThread(thread.id); }}><NexusText secondary>⌁</NexusText></Pressable><Pressable accessibilityLabel="Excluir conversa" onPress={(event) => { event.stopPropagation(); setDeleteTarget(thread); }}><NexusText color={colors.danger}>×</NexusText></Pressable></View></Pressable>) : <Empty title={search ? "Nada encontrado" : "Seu histórico começa aqui"} text={search ? "Tente outro termo." : "Crie uma conversa. Ela ficará salva para você continuar depois."} mascot={kind === "brain" ? "byte" : "atlas"} />}
+          </View>
+        </> : null}
+      </Screen>
+      <ConfirmDialog visible={Boolean(deleteTarget)} title="Excluir esta conversa?" message="As mensagens serão removidas. Memórias extraídas continuarão disponíveis até você apagá-las na área Memórias." confirmLabel="Excluir" destructive onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) deleteThread(deleteTarget.id); setDeleteTarget(null); }} />
+      <ConfirmDialog visible={Boolean(renameTarget)} title="Renomear conversa" message="Use um nome curto para encontrar este assunto depois." confirmLabel="Salvar" onCancel={() => setRenameTarget(null)} onConfirm={() => { if (renameTarget && renameValue.trim()) renameThread(renameTarget.id, renameValue); setRenameTarget(null); }}><Field label="Nome" value={renameValue} onChangeText={setRenameValue} maxLength={100} /></ConfirmDialog>
     </>
   );
 }
 
-const styles = StyleSheet.create({ disabled: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }, center: { textAlign: "center" },
-  flex: { flex: 1 }, header: { gap: 12, marginBottom: 6 }, brand: { flexDirection: "row", alignItems: "center", gap: 12 }, headerButtons: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  contextCard: { gap: 12, marginTop: 10 }, rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }, linkButton: { minHeight: 42, minWidth: 58, alignItems: "center", justifyContent: "center" }, chips: { flexDirection: "row", flexWrap: "wrap", gap: 7 }, chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 6 },
-  chatHeader: { marginTop: 22, flexDirection: "row", alignItems: "center", gap: 8 }, iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" }, messages: { gap: 10, marginTop: 12 }, bubble: { maxWidth: "94%", borderWidth: 1, borderRadius: 18, padding: 14, gap: 7 }, userBubble: { alignSelf: "flex-end", borderBottomRightRadius: 6 }, aiBubble: { alignSelf: "flex-start", borderBottomLeftRadius: 6 },
-  emptyChat: { marginTop: 18, gap: 14 }, suggestions: { gap: 8 }, suggestion: { borderWidth: 1, borderRadius: 14, minHeight: 44, justifyContent: "center", paddingHorizontal: 12 }, composer: { marginTop: 16, marginBottom: 8, gap: 10 }, input: { minHeight: 92, maxHeight: 220, borderWidth: 1, borderRadius: 15, padding: 13, textAlignVertical: "top", fontSize: 16 }, composerActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  overlay: { flex: 1, justifyContent: "center", padding: 14 }, library: { width: "100%", maxWidth: 680, maxHeight: "88%", alignSelf: "center", gap: 13 }, search: { minHeight: 48, borderWidth: 1, borderRadius: 14, paddingHorizontal: 13, fontSize: 16 }, libraryList: { gap: 8 }, conversationRow: { minHeight: 70, borderWidth: 1, borderRadius: 15, padding: 12, flexDirection: "row", alignItems: "center", gap: 10 }, renameCard: { width: "100%", maxWidth: 520, alignSelf: "center", gap: 14 },
+function Empty({ title, text, mascot }: { title: string; text: string; mascot: "atlas" | "byte" }) { return <Card style={styles.empty}><CompanionMascot mascot={mascot} state="sleeping" size={64} /><NexusText variant="title">{title}</NexusText><NexusText variant="caption" secondary style={styles.center}>{text}</NexusText></Card>; }
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 }, row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }, hero: { flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 18 },
+  tabs: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, section: { marginTop: 24, gap: 12 }, sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  modeCard: { marginTop: 22, gap: 15 }, thread: { minHeight: 88, padding: 12, borderWidth: 1, borderRadius: 19, flexDirection: "row", alignItems: "center", gap: 11 }, threadIcon: { width: 48, height: 48, borderRadius: 15, alignItems: "center", justifyContent: "center" }, threadActions: { alignItems: "center", gap: 12, paddingHorizontal: 5 },
+  empty: { alignItems: "center", gap: 8, paddingVertical: 28 }, center: { textAlign: "center" }, memoryIntro: { gap: 6 }, memoryCard: { gap: 10 }, actionButtons: { flexDirection: "row", gap: 8, marginTop: 5 },
+  roadmapCreator: { gap: 13 }, roadmap: { gap: 12 }, phase: { gap: 7, marginTop: 5 }, lesson: { minHeight: 52, borderWidth: 1, borderRadius: 14, padding: 10, flexDirection: "row", alignItems: "center", gap: 10 },
+  chatHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 18 }, backButton: { width: 42, height: 42, borderWidth: 1, borderRadius: 14, alignItems: "center", justifyContent: "center" }, messages: { gap: 11 },
+  message: { maxWidth: "92%", padding: 14, borderRadius: 19, borderWidth: 1, gap: 8 }, userMessage: { alignSelf: "flex-end", borderBottomRightRadius: 6 }, assistantMessage: { alignSelf: "flex-start", borderBottomLeftRadius: 6 },
+  actionCard: { marginTop: 4, gap: 8 }, thinking: { gap: 12 }, thinkingRow: { flexDirection: "row", alignItems: "center", gap: 10 }, composer: { marginTop: 20, paddingTop: 18, borderTopWidth: StyleSheet.hairlineWidth, gap: 10 },
 });

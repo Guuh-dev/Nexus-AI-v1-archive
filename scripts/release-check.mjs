@@ -1,28 +1,68 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 
-const root = process.cwd();
-const required = [
-  ".github/workflows/ci.yml", ".github/workflows/eas-preview.yml", "docs/UPDATES.md", "scripts/release-check.mjs",
-  "app/(tabs)/brain.tsx", "app/command-center.tsx", "app/professor.tsx", "app/widget-studio.tsx",
-  "schemas/evolution.schema.ts", "services/nexus-ai.service.ts", "modules/nexus-widget/android/src/main/java/expo/modules/nexuswidget/NexusWidgetProvider.kt",
+const requiredFiles = [
+  "package.json",
+  "app.json",
+  "eas.json",
+  "app/_layout.tsx",
+  "app/professor-intake.tsx",
+  "app/api/generate-plan+api.ts",
+  "app/api/assistant+api.ts",
+  "services/openrouter.server.ts",
+  "services/assistant.server.ts",
+  "schemas/expansion.schema.ts",
+  "modules/nexus-widget/expo-module.config.json",
+  "modules/nexus-widget/android/src/main/java/expo/modules/nexuswidget/NexusWidgetConfigureActivity.kt",
 ];
-const missing = required.filter((path) => !existsSync(join(root, path)));
-if (missing.length) { console.error(`Arquivos obrigatórios ausentes:\n${missing.map((item) => `- ${item}`).join("\n")}`); process.exit(1); }
-const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const app = JSON.parse(readFileSync(join(root, "app.json"), "utf8"));
-if (pkg.version !== app.expo.version) { console.error(`Versões divergentes: package=${pkg.version}, app=${app.expo.version}`); process.exit(1); }
-if (Number(app.expo.android?.versionCode ?? 0) < 2) { console.error("android.versionCode precisa ser pelo menos 2."); process.exit(1); }
-const ignored = new Set(["node_modules", ".git", ".expo", "dist", "coverage"]);
-const files = [];
-function walk(dir) { for (const name of readdirSync(dir)) { if (ignored.has(name)) continue; const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (!/\.(png|jpg|jpeg|gif|webp|zip|ico|keystore|jks)$/i.test(name)) files.push(path); } }
-walk(root);
-const secretPatterns = [
-  /sk-or-v1-[A-Za-z0-9_-]{20,}/g,
-  /OPENROUTER_API_KEY[ \t]*=[ \t]*[^\s"']+/g,
-  /EXPO_PUBLIC_[A-Z0-9_]*(?:KEY|TOKEN|SECRET)[ \t]*=[ \t]*[^\s"']+/g,
-];
-const leaks = [];
-for (const file of files) { const text = readFileSync(file, "utf8"); for (const pattern of secretPatterns) if (pattern.test(text) && !file.endsWith("release-check.mjs")) leaks.push(relative(root, file)); }
-if (leaks.length) { console.error(`Possíveis segredos encontrados: ${[...new Set(leaks)].join(", ")}`); process.exit(1); }
-console.log(`Nexus release check OK • versão ${pkg.version} • ${required.length} arquivos críticos • nenhum segredo detectado.`);
+
+const missing = requiredFiles.filter((file) => !existsSync(file));
+if (missing.length > 0) {
+  console.error(`Release check failed. Missing files:\n${missing.map((file) => `- ${file}`).join("\n")}`);
+  process.exit(1);
+}
+
+const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
+const requiredScripts = ["typecheck", "lint", "test", "security:secrets", "export:web"];
+const missingScripts = requiredScripts.filter((script) => !packageJson.scripts?.[script]);
+if (missingScripts.length > 0) {
+  console.error(`Release check failed. Missing npm scripts: ${missingScripts.join(", ")}`);
+  process.exit(1);
+}
+
+const appConfig = JSON.parse(readFileSync("app.json", "utf8"));
+const identifier = appConfig.expo?.android?.package;
+if (identifier !== "com.gustavoaraujo.nexusai") {
+  console.error(`Release check failed. Unexpected Android package: ${identifier ?? "missing"}`);
+  process.exit(1);
+}
+
+if (appConfig.expo?.extra?.eas?.projectId !== "3d477828-f7f9-407d-ab4c-868df567dff0" || appConfig.expo?.owner !== "littleguhh") {
+  console.error("Release check failed. Expo owner or EAS project linkage is missing.");
+  process.exit(1);
+}
+
+if (packageJson.version !== appConfig.expo?.version) {
+  console.error(`Release check failed. package.json (${packageJson.version}) and app.json (${appConfig.expo?.version ?? "missing"}) versions differ.`);
+  process.exit(1);
+}
+
+const easConfig = JSON.parse(readFileSync("eas.json", "utf8"));
+if (easConfig.build?.preview?.autoIncrement !== true || easConfig.build?.production?.autoIncrement !== true) {
+  console.error("Release check failed. Android preview and production builds must auto-increment their remote version code.");
+  process.exit(1);
+}
+for (const profile of ["development", "preview", "production"]) {
+  const apiUrl = easConfig.build?.[profile]?.env?.EXPO_PUBLIC_API_URL;
+  if (typeof apiUrl !== "string" || !apiUrl.startsWith("https://")) {
+    console.error(`Release check failed. ${profile} does not have a secure public API URL.`);
+    process.exit(1);
+  }
+}
+
+const envExample = readFileSync(".env.example", "utf8").trim();
+if (envExample !== "OPENROUTER_API_KEY=") {
+  console.error("Release check failed. .env.example must contain only the empty server-side OpenRouter key.");
+  process.exit(1);
+}
+
+console.log("Release check passed: Nexus AI structure, scripts and Android identity are ready.");

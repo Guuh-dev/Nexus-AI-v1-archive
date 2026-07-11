@@ -1,54 +1,251 @@
 import { useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import { CompanionMascot } from "@/components/CompanionMascot";
+import { PixelMascot } from "@/components/PixelMascot";
+import { RouteErrorBoundary } from "@/components/ErrorBoundary";
+import { Card } from "@/components/ui/Card";
 import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { Field } from "@/components/ui/Field";
 import { NexusButton } from "@/components/ui/NexusButton";
 import { NexusText } from "@/components/ui/NexusText";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Screen } from "@/components/ui/Screen";
-import { PixelMascot } from "@/components/PixelMascot";
-import { RouteErrorBoundary } from "@/components/ErrorBoundary";
-import { createProfileDefaults } from "@/constants/defaults";
-import { profileSchema } from "@/schemas/profile.schema";
+import { DEFAULT_EVOLUTION_PROFILE, createProfileDefaults } from "@/constants/defaults";
+import {
+  ACCOUNTABILITY_OPTIONS,
+  CHALLENGE_OPTIONS,
+  EVOLUTION_OPTIONS,
+  LEARNING_STYLE_OPTIONS,
+  OBSTACLE_OPTIONS,
+  STRENGTH_OPTIONS,
+  TRIGGER_OPTIONS,
+} from "@/features/onboarding/options";
 import { useNexus } from "@/providers/NexusProvider";
-import { CATEGORIES, type Category, type Profile, type ProfessorMode, type Weekday } from "@/types";
+import { profileSchema } from "@/schemas/profile.schema";
+import { CATEGORIES, type Category, type EvolutionArea, type EvolutionProfile, type Profile, type Weekday } from "@/types";
 
 export { RouteErrorBoundary as ErrorBoundary };
-const STEPS = ["Identidade", "Missão", "Vida real", "Como você executa", "Como você aprende", "Modo de jogo", "Professor"] as const;
-const DAY_LABELS: { value: Weekday; label: string }[] = [{value:0,label:"D"},{value:1,label:"S"},{value:2,label:"T"},{value:3,label:"Q"},{value:4,label:"Q"},{value:5,label:"S"},{value:6,label:"S"}];
+
+const TOTAL_STEPS = 8;
+const DAY_LABELS: { value: Weekday; label: string }[] = [
+  { value: 0, label: "D" }, { value: 1, label: "S" }, { value: 2, label: "T" }, { value: 3, label: "Q" },
+  { value: 4, label: "Q" }, { value: 5, label: "S" }, { value: 6, label: "S" },
+];
 const CATEGORY_LABELS: Record<Category, string> = { desenvolvimento: "Desenvolvimento", estudos: "Estudos", dinheiro: "Dinheiro", saude: "Saúde", organizacao: "Organização", pessoal: "Pessoal" };
+const STEP_META = [
+  ["Sua identidade", "Quem está no comando?", "Esses dados ficam no seu dispositivo e personalizam toda a experiência."],
+  ["Grande missão", "O que vai mudar seu jogo?", "Uma missão concreta ajuda o Nexus a distinguir movimento de distração."],
+  ["Sua realidade", "Como seu dia funciona de verdade?", "Sem rotina perfeita: o plano precisa caber na vida real."],
+  ["Mapa de evolução", "Quem você quer se tornar?", "Escolha várias áreas. Depois marque as que merecem prioridade agora."],
+  ["Padrões e obstáculos", "O que costuma travar você?", "Não é julgamento. O Nexus usa esses sinais para criar planos que sobrevivem aos dias difíceis."],
+  ["Como você aprende", "Configure sua velocidade de evolução.", "O Professor Atlas combinará prática, revisão e projetos conforme seu jeito."],
+  ["Sistema de execução", "Escolha o clima da jornada.", "Defina intensidade, tom, quantidade de tarefas e quanto de jogo você quer."],
+  ["Professor Atlas", "Quer dominar alguma coisa?", "Ele memoriza sua escolha e constrói roadmaps progressivos sem abandonar sua missão principal."],
+] as const;
+
 type FormState = {
-  name: string; nickname: string; timezone: string; mainGoal: string; goalReason: string; deadline: string; availableMinutes: string; activeDays: Weekday[]; schedule: string;
-  focusPeriod: Profile["focusPeriod"]; skillLevel: Profile["skillLevel"]; energyLevel: Profile["energyLevel"]; priorities: Category[]; maxDailyTasks: number; intensity: Profile["intensity"]; assistantTone: Profile["assistantTone"];
-  learningStyle: Profile["learningStyle"]; preferredSessionMinutes: string; procrastinationTriggers: string; strongestMotivators: string; availableResources: string; accessibilityNeeds: string;
-  gamificationIntensity: Profile["gamificationIntensity"]; challengesEnabled: boolean; bossesEnabled: boolean; weeklyReviewDay: Weekday; weeklyReviewTime: string; professorMode: ProfessorMode; learningGoal: string;
+  name: string; nickname: string; timezone: string; mainGoal: string; goalReason: string; deadline: string;
+  availableMinutes: string; activeDays: Weekday[]; schedule: string; focusPeriod: Profile["focusPeriod"];
+  skillLevel: Profile["skillLevel"]; energyLevel: Profile["energyLevel"]; priorities: Category[];
+  maxDailyTasks: number; intensity: Profile["intensity"]; assistantTone: Profile["assistantTone"];
+  evolution: EvolutionProfile; customAreasText: string; weeklyLearningMinutes: string; professorTopicsText: string;
 };
 
 export default function Onboarding() {
-  const { data, colors, updateOnboardingDraft, completeOnboarding, configureProfessor, planGenerating } = useNexus();
-  const defaults = useMemo(() => createProfileDefaults(), []); const draft = data.onboardingDraft; const [step, setStep] = useState(0); const [error, setError] = useState("");
+  const { data, colors, updateOnboardingDraft, completeOnboarding, planGenerating } = useNexus();
+  const defaults = useMemo(() => createProfileDefaults(), []);
+  const draft = data.onboardingDraft;
+  const startingEvolution = draft.evolution ?? defaults.evolution ?? DEFAULT_EVOLUTION_PROFILE;
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState("");
   const [form, setForm] = useState<FormState>({
-    name: draft.name ?? "", nickname: draft.nickname ?? "", timezone: draft.timezone ?? defaults.timezone ?? "America/Sao_Paulo", mainGoal: draft.mainGoal ?? "", goalReason: draft.goalReason ?? "", deadline: draft.deadline ?? "",
-    availableMinutes: String(draft.availableMinutes ?? defaults.availableMinutes ?? 120), activeDays: draft.activeDays ?? defaults.activeDays ?? [1,2,3,4,5,6], schedule: draft.schedule ?? "", focusPeriod: draft.focusPeriod ?? defaults.focusPeriod ?? "tarde", skillLevel: draft.skillLevel ?? defaults.skillLevel ?? "iniciante", energyLevel: draft.energyLevel ?? defaults.energyLevel ?? "media", priorities: draft.priorities ?? defaults.priorities ?? ["dinheiro","desenvolvimento","estudos"], maxDailyTasks: draft.maxDailyTasks ?? defaults.maxDailyTasks ?? 4, intensity: draft.intensity ?? defaults.intensity ?? "equilibrado", assistantTone: draft.assistantTone ?? defaults.assistantTone ?? "treinador",
-    learningStyle: draft.learningStyle ?? defaults.learningStyle ?? "mista", preferredSessionMinutes: String(draft.preferredSessionMinutes ?? defaults.preferredSessionMinutes ?? 50), procrastinationTriggers: (draft.procrastinationTriggers ?? []).join(", "), strongestMotivators: (draft.strongestMotivators ?? []).join(", "), availableResources: (draft.availableResources ?? []).join(", "), accessibilityNeeds: (draft.accessibilityNeeds ?? []).join(", "), gamificationIntensity: draft.gamificationIntensity ?? defaults.gamificationIntensity ?? "equilibrada", challengesEnabled: draft.challengesEnabled ?? defaults.challengesEnabled ?? true, bossesEnabled: draft.bossesEnabled ?? defaults.bossesEnabled ?? false, weeklyReviewDay: draft.weeklyReviewDay ?? defaults.weeklyReviewDay ?? 0, weeklyReviewTime: draft.weeklyReviewTime ?? defaults.weeklyReviewTime ?? "19:00", professorMode: draft.professorMode ?? defaults.professorMode ?? "nao_agora", learningGoal: draft.learningGoal ?? "",
+    name: draft.name ?? "", nickname: draft.nickname ?? "", timezone: draft.timezone ?? defaults.timezone ?? "America/Sao_Paulo",
+    mainGoal: draft.mainGoal ?? "", goalReason: draft.goalReason ?? "", deadline: draft.deadline ?? "",
+    availableMinutes: String(draft.availableMinutes ?? defaults.availableMinutes ?? 120), activeDays: draft.activeDays ?? defaults.activeDays ?? [1, 2, 3, 4, 5, 6],
+    schedule: draft.schedule ?? "", focusPeriod: draft.focusPeriod ?? defaults.focusPeriod ?? "tarde", skillLevel: draft.skillLevel ?? defaults.skillLevel ?? "iniciante",
+    energyLevel: draft.energyLevel ?? defaults.energyLevel ?? "media", priorities: draft.priorities ?? defaults.priorities ?? ["dinheiro", "desenvolvimento", "estudos"],
+    maxDailyTasks: draft.maxDailyTasks ?? defaults.maxDailyTasks ?? 4, intensity: draft.intensity ?? defaults.intensity ?? "equilibrado", assistantTone: draft.assistantTone ?? defaults.assistantTone ?? "treinador",
+    evolution: { ...DEFAULT_EVOLUTION_PROFILE, ...startingEvolution }, customAreasText: startingEvolution.customAreas.join(", "),
+    weeklyLearningMinutes: String(startingEvolution.weeklyLearningMinutes), professorTopicsText: startingEvolution.professorTopics.join(", "),
   });
-  const patch = <K extends keyof FormState>(key: K, value: FormState[K]) => { setForm((current) => ({ ...current, [key]: value })); let draftValue: unknown = value; if (key === "availableMinutes" || key === "preferredSessionMinutes") draftValue = Number(value) || undefined; if (["procrastinationTriggers","strongestMotivators","availableResources","accessibilityNeeds"].includes(key)) draftValue = String(value).split(",").map((item) => item.trim()).filter(Boolean); updateOnboardingDraft({ [key]: draftValue } as Partial<Profile>); setError(""); };
-  const validate = () => { if (step === 0 && (form.name.trim().length < 2 || !form.nickname.trim())) return setError("Diga seu nome e como o Nexus deve chamar você."), false; if (step === 1 && (form.mainGoal.trim().length < 10 || form.goalReason.trim().length < 3)) return setError("Explique melhor sua missão e o motivo."), false; if (step === 2 && (Number(form.availableMinutes) < 15 || !form.activeDays.length)) return setError("Informe tempo realista e ao menos um dia ativo."), false; if (step === 6 && form.professorMode !== "nao_agora" && form.learningGoal.trim().length < 3) return setError("Diga o que o Professor deve ensinar."), false; return true; };
-  const build = (): Profile | null => { const now = new Date().toISOString(); const list = (value: string) => value.split(",").map((item) => item.trim()).filter(Boolean).slice(0,20); const candidate: Profile = { name: form.name.trim(), nickname: form.nickname.trim(), timezone: form.timezone, mainGoal: form.mainGoal.trim(), goalReason: form.goalReason.trim(), ...(form.deadline ? { deadline: form.deadline } : {}), availableMinutes: Number(form.availableMinutes), activeDays: form.activeDays, schedule: form.schedule.trim(), focusPeriod: form.focusPeriod, skillLevel: form.skillLevel, energyLevel: form.energyLevel, priorities: form.priorities, maxDailyTasks: form.maxDailyTasks, intensity: form.intensity, assistantTone: form.assistantTone, learningStyle: form.learningStyle, preferredSessionMinutes: Number(form.preferredSessionMinutes), procrastinationTriggers: list(form.procrastinationTriggers), strongestMotivators: list(form.strongestMotivators), availableResources: list(form.availableResources), accessibilityNeeds: list(form.accessibilityNeeds), gamificationIntensity: form.gamificationIntensity, challengesEnabled: form.challengesEnabled, bossesEnabled: form.bossesEnabled, weeklyReviewDay: form.weeklyReviewDay, weeklyReviewTime: form.weeklyReviewTime, professorMode: form.professorMode, ...(form.learningGoal.trim() ? { learningGoal: form.learningGoal.trim() } : {}), createdAt: data.profile?.createdAt ?? now, updatedAt: now }; const parsed = profileSchema.safeParse(candidate); if (!parsed.success) { setError("Algumas respostas ainda estão fora dos limites seguros."); return null; } return parsed.data; };
-  const next = async () => { if (!validate()) return; if (step < STEPS.length - 1) return setStep((value) => value + 1); const profile = build(); if (!profile || planGenerating) return; router.push("/loading-plan"); await configureProfessor(profile.professorMode, profile.learningGoal); await completeOnboarding(profile); };
-  return <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}><Screen><View style={styles.header}><PixelMascot state={step === 6 ? "celebrating" : "idle"} size={54} /><View style={styles.flex}><NexusText variant="mono" color={colors.primarySoft}>CONFIGURAÇÃO {step + 1}/{STEPS.length}</NexusText><NexusText variant="title">{STEPS[step]}</NexusText></View></View><ProgressBar progress={(step + 1) / STEPS.length} /><View style={styles.intro}><NexusText variant="display">{["Quem está no comando?","O que realmente mudaria seu jogo?","Sem fanfic de produtividade: como é seu dia?","Onde você voa e onde trava?","Como seu cérebro aprende melhor?","Quanto videogame você quer no sistema?","Conheça o Professor Orbit."][step]}</NexusText><NexusText secondary>{["Esses dados ficam localmente e podem ser alterados depois.","Quanto mais concreta a missão, melhor o plano diário.","O Nexus precisa caber na vida real.","Energia, procrastinação e motivadores ajudam a evitar planos impossíveis.","A trilha usa prática, revisão e projetos compatíveis com você.","Desafios e chefes são opcionais e nunca viram punição agressiva.","Você pode escolher especialização, variedade ou configurar depois."][step]}</NexusText></View><View style={styles.form}>
-  {step === 0 ? <><Field label="Nome" value={form.name} onChangeText={(v) => patch("name",v)} maxLength={80} placeholder="Gustavo Araújo" /><Field label="Como quer ser chamado?" value={form.nickname} onChangeText={(v) => patch("nickname",v)} maxLength={40} placeholder="Gusta" /><Field label="Fuso horário" value={form.timezone} onChangeText={(v) => patch("timezone",v)} editable={false} /></> : null}
-  {step === 1 ? <><Field label="Grande missão" value={form.mainGoal} onChangeText={(v) => patch("mainGoal",v)} multiline maxLength={600} placeholder="Conseguir meu primeiro freelance e escalar..." /><Field label="Por que isso importa?" value={form.goalReason} onChangeText={(v) => patch("goalReason",v)} multiline maxLength={600} /><Field label="Prazo opcional" value={form.deadline} onChangeText={(v) => patch("deadline",v)} placeholder="2026-12-31" maxLength={10} /></> : null}
-  {step === 2 ? <><Field label="Minutos reais por dia" value={form.availableMinutes} onChangeText={(v) => patch("availableMinutes",v)} keyboardType="number-pad" maxLength={3} /><NexusText variant="caption" secondary>Dias ativos</NexusText><View style={styles.days}>{DAY_LABELS.map((day) => { const selected = form.activeDays.includes(day.value); return <Pressable key={day.value} onPress={() => patch("activeDays", selected ? form.activeDays.filter((item) => item !== day.value) : [...form.activeDays,day.value].sort())} style={[styles.day, { backgroundColor: selected ? colors.primary : colors.surface, borderColor: selected ? colors.primary : colors.border }]}><NexusText>{day.label}</NexusText></Pressable>; })}</View><Field label="Rotina, escola e trabalho" value={form.schedule} onChangeText={(v) => patch("schedule",v)} multiline maxLength={600} /><Group title="Melhor período" values={[["manha","Manhã"],["tarde","Tarde"],["noite","Noite"],["flexivel","Flexível"]]} selected={form.focusPeriod} onSelect={(v) => patch("focusPeriod",v as Profile["focusPeriod"])} /></> : null}
-  {step === 3 ? <><Group title="Nível atual" values={[["iniciante","Iniciante"],["intermediario","Intermediário"],["avancado","Avançado"]]} selected={form.skillLevel} onSelect={(v) => patch("skillLevel",v as Profile["skillLevel"])} /><Group title="Energia comum" values={[["baixa","Baixa"],["media","Média"],["alta","Alta"]]} selected={form.energyLevel} onSelect={(v) => patch("energyLevel",v as Profile["energyLevel"])} /><NexusText variant="caption" secondary>Áreas prioritárias</NexusText><View style={styles.chips}>{CATEGORIES.map((category) => <ChoiceChip key={category} label={CATEGORY_LABELS[category]} selected={form.priorities.includes(category)} onPress={() => patch("priorities",form.priorities.includes(category) ? form.priorities.filter((item) => item !== category) : [...form.priorities,category])} />)}</View><Field label="O que costuma provocar procrastinação?" value={form.procrastinationTriggers} onChangeText={(v) => patch("procrastinationTriggers",v)} multiline placeholder="celular, tarefa grande, não saber por onde começar" /><Field label="O que mais te move?" value={form.strongestMotivators} onChangeText={(v) => patch("strongestMotivators",v)} multiline placeholder="dinheiro, liberdade, competir comigo mesmo" /></> : null}
-  {step === 4 ? <><Group title="Estilo de aprendizado" values={[["pratica","Prática"],["visual","Visual"],["leitura","Leitura"],["explicacao","Explicação"],["mista","Mista"]]} selected={form.learningStyle} onSelect={(v) => patch("learningStyle",v as Profile["learningStyle"])} /><Field label="Bloco ideal em minutos" value={form.preferredSessionMinutes} onChangeText={(v) => patch("preferredSessionMinutes",v)} keyboardType="number-pad" /><Field label="Recursos disponíveis" value={form.availableResources} onChangeText={(v) => patch("availableResources",v)} multiline placeholder="celular, notebook, YouTube, curso..." /><Field label="Necessidades de acessibilidade" value={form.accessibilityNeeds} onChangeText={(v) => patch("accessibilityNeeds",v)} multiline placeholder="movimento reduzido, texto maior, nenhuma..." /><Group title="Tom do Nexus" values={[["direto","Direto"],["parceiro","Parceiro"],["treinador","Treinador"],["mentor","Mentor"],["analitico","Analítico"]]} selected={form.assistantTone} onSelect={(v) => patch("assistantTone",v as Profile["assistantTone"])} /></> : null}
-  {step === 5 ? <><Group title="Gamificação" values={[["desativada","Desativada"],["sutil","Sutil"],["equilibrada","Equilibrada"],["gamer","Gamer"],["operacao","Operação"],["boss","Boss Mode"]]} selected={form.gamificationIntensity} onSelect={(v) => patch("gamificationIntensity",v as Profile["gamificationIntensity"])} /><Toggle label="Desafios diários e semanais" value={form.challengesEnabled} onPress={() => patch("challengesEnabled",!form.challengesEnabled)} /><Toggle label="Chefes simbólicos" value={form.bossesEnabled} onPress={() => patch("bossesEnabled",!form.bossesEnabled)} /><Group title="Intensidade do plano" values={[["leve","Leve"],["equilibrado","Equilibrado"],["intenso","Intenso"]]} selected={form.intensity} onSelect={(v) => patch("intensity",v as Profile["intensity"])} /><Group title="Máximo de tarefas" values={[[2,"2"],[3,"3"],[4,"4"],[5,"5"],[6,"6"]]} selected={form.maxDailyTasks} onSelect={(v) => patch("maxDailyTasks",Number(v))} /><Group title="Dia da revisão" values={[[0,"Dom"],[1,"Seg"],[5,"Sex"],[6,"Sáb"]]} selected={form.weeklyReviewDay} onSelect={(v) => patch("weeklyReviewDay",Number(v) as Weekday)} /><Field label="Horário da revisão" value={form.weeklyReviewTime} onChangeText={(v) => patch("weeklyReviewTime",v)} placeholder="19:00" /></> : null}
-  {step === 6 ? <><Group title="Trilha do Professor" values={[["especialista","Dominar algo específico"],["variedade","Evoluir em várias áreas"],["nao_agora","Não agora"]]} selected={form.professorMode} onSelect={(v) => patch("professorMode",v as ProfessorMode)} />{form.professorMode !== "nao_agora" ? <Field label={form.professorMode === "especialista" ? "O que quer dominar?" : "Quais áreas quer evoluir?"} value={form.learningGoal} onChangeText={(v) => patch("learningGoal",v)} multiline maxLength={500} placeholder="TypeScript, React Native, vendas..." /> : <CardLike text="Orbit continuará disponível na Central Nexus. Nada será forçado agora." colors={colors} />}</> : null}
-  {error ? <NexusText color={colors.danger} variant="caption">{error}</NexusText> : null}
-</View><View style={styles.footer}>{step > 0 ? <NexusButton label="Voltar" variant="ghost" onPress={() => { setError(""); setStep((value) => value - 1); }} style={styles.flex} /> : null}<NexusButton label={step === STEPS.length - 1 ? "Criar meu Nexus" : "Continuar"} loading={planGenerating} onPress={() => void next()} style={styles.flex} /></View></Screen></KeyboardAvoidingView>;
+
+  const patch = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    if (key !== "customAreasText" && key !== "weeklyLearningMinutes" && key !== "professorTopicsText" && key !== "evolution") {
+      updateOnboardingDraft({ [key]: key === "availableMinutes" ? Number(value) || undefined : value } as Partial<Profile>);
+    }
+    setError("");
+  };
+  const patchEvolution = <K extends keyof EvolutionProfile>(key: K, value: EvolutionProfile[K]) => {
+    setForm((current) => {
+      const evolution = { ...current.evolution, [key]: value };
+      updateOnboardingDraft({ evolution });
+      return { ...current, evolution };
+    });
+    setError("");
+  };
+  const toggleString = (key: "biggestObstacles" | "procrastinationTriggers" | "strengths", value: string) => {
+    const current = form.evolution[key];
+    patchEvolution(key, current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+  };
+  const toggleArea = (area: EvolutionArea, primary: boolean) => {
+    const key = primary ? "primaryAreas" : "secondaryAreas";
+    const current = form.evolution[key];
+    const next = current.includes(area) ? current.filter((item) => item !== area) : [...current, area];
+    patchEvolution(key, next);
+    if (primary && next.includes(area) && form.evolution.secondaryAreas.includes(area)) patchEvolution("secondaryAreas", form.evolution.secondaryAreas.filter((item) => item !== area));
+  };
+
+  const syncTextLists = (): EvolutionProfile => {
+    const customAreas = form.customAreasText.split(",").map((item) => item.trim()).filter((item) => item.length >= 2).slice(0, 8);
+    const professorTopics = form.professorTopicsText.split(/[,\n]/).map((item) => item.trim()).filter((item) => item.length >= 2).slice(0, 12);
+    return { ...form.evolution, customAreas, professorTopics, weeklyLearningMinutes: Math.max(30, Math.min(3000, Number(form.weeklyLearningMinutes) || 180)) };
+  };
+
+  const validateStep = (): boolean => {
+    if (step === 0 && (form.name.trim().length < 2 || form.nickname.trim().length < 1)) return fail("Preencha seu nome e como o Nexus deve chamar você.");
+    if (step === 1 && (form.mainGoal.trim().length < 10 || form.goalReason.trim().length < 3)) return fail("Explique sua missão com pelo menos 10 caracteres e diga por que ela importa.");
+    if (step === 1 && form.deadline && !/^\d{4}-\d{2}-\d{2}$/.test(form.deadline)) return fail("Use a data no formato AAAA-MM-DD.");
+    const minutes = Number(form.availableMinutes);
+    if (step === 2 && (!Number.isFinite(minutes) || minutes < 15 || minutes > 720 || !form.activeDays.length)) return fail("Informe entre 15 e 720 minutos e selecione ao menos um dia.");
+    if (step === 3 && !form.evolution.primaryAreas.length) return fail("Escolha ao menos uma área principal de evolução.");
+    if (step === 4 && form.evolution.currentSituation.trim().length < 5) return fail("Conte rapidamente como está sua situação atual.");
+    if (step === 5 && (Number(form.weeklyLearningMinutes) < 30 || Number(form.weeklyLearningMinutes) > 3000)) return fail("Informe entre 30 e 3000 minutos de aprendizado por semana.");
+    if (step === 6 && !form.priorities.length) return fail("Escolha pelo menos uma prioridade de execução.");
+    if (step === 7 && form.evolution.professorScope === "especifico" && form.professorTopicsText.trim().length < 2) return fail("Diga o primeiro assunto que você quer dominar.");
+    return true;
+  };
+  const fail = (message: string) => { setError(message); return false; };
+
+  const buildProfile = (): Profile | null => {
+    const now = new Date().toISOString();
+    const evolution = syncTextLists();
+    const candidate = {
+      name: form.name.trim(), nickname: form.nickname.trim(), timezone: form.timezone, mainGoal: form.mainGoal.trim(), goalReason: form.goalReason.trim(),
+      ...(form.deadline ? { deadline: form.deadline } : {}), availableMinutes: Number(form.availableMinutes), activeDays: form.activeDays, schedule: form.schedule.trim(),
+      focusPeriod: form.focusPeriod, skillLevel: form.skillLevel, energyLevel: form.energyLevel, priorities: form.priorities, maxDailyTasks: form.maxDailyTasks,
+      intensity: form.intensity, assistantTone: form.assistantTone, evolution,
+      createdAt: data.profile?.createdAt ?? now, updatedAt: now,
+    };
+    const parsed = profileSchema.safeParse(candidate);
+    if (!parsed.success) { setError("Revise as respostas antes de gerar seu plano."); return null; }
+    return parsed.data;
+  };
+
+  const next = () => {
+    if (!validateStep()) return;
+    if (step < TOTAL_STEPS - 1) { setStep((current) => current + 1); return; }
+    const profile = buildProfile();
+    if (!profile || planGenerating) return;
+    router.push("/loading-plan");
+    void completeOnboarding(profile);
+  };
+  const meta = STEP_META[step] ?? STEP_META[0];
+
+  return (
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <Screen>
+        <View style={styles.header}>
+          {step === 7 ? <View style={styles.duo}><PixelMascot state="idle" size={46} /><CompanionMascot mascot="atlas" state="thinking" size={48} /></View> : <PixelMascot state={step === 6 ? "celebrating" : "idle"} size={54} />}
+          <View style={styles.headerText}><NexusText variant="mono" color={colors.primarySoft}>DIAGNÓSTICO {step + 1}/{TOTAL_STEPS}</NexusText><NexusText variant="title">{meta[0]}</NexusText></View>
+        </View>
+        <ProgressBar progress={(step + 1) / TOTAL_STEPS} />
+        <View style={styles.intro}><NexusText variant="display">{meta[1]}</NexusText><NexusText secondary>{meta[2]}</NexusText></View>
+
+        <View style={styles.form}>
+          {step === 0 ? <>
+            <Field label="Nome" value={form.name} onChangeText={(value) => patch("name", value)} placeholder="Gustavo Araújo" maxLength={80} autoComplete="name" />
+            <Field label="Como quer ser chamado?" value={form.nickname} onChangeText={(value) => patch("nickname", value)} placeholder="Gusta" maxLength={40} />
+            <Field label="Fuso horário detectado" value={form.timezone} onChangeText={(value) => patch("timezone", value)} editable={false} hint="Usado para trocar o plano no momento certo." />
+          </> : null}
+
+          {step === 1 ? <>
+            <Field label="Grande missão" value={form.mainGoal} onChangeText={(value) => patch("mainGoal", value)} multiline maxLength={600} placeholder="Conseguir meu primeiro freelance, evoluir e escalar..." />
+            <Field label="Por que isso importa?" value={form.goalReason} onChangeText={(value) => patch("goalReason", value)} multiline maxLength={600} placeholder="O que muda quando você conseguir?" />
+            <Field label="Prazo opcional" value={form.deadline} onChangeText={(value) => patch("deadline", value)} placeholder="2026-12-31" maxLength={10} hint="Formato: AAAA-MM-DD" />
+          </> : null}
+
+          {step === 2 ? <>
+            <Field label="Minutos realmente disponíveis por dia" value={form.availableMinutes} onChangeText={(value) => patch("availableMinutes", value)} keyboardType="number-pad" maxLength={3} />
+            <Group title="Dias ativos"><View style={styles.dayRow}>{DAY_LABELS.map((day) => { const selected = form.activeDays.includes(day.value); return <Pressable key={day.value} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => patch("activeDays", selected ? form.activeDays.filter((item) => item !== day.value) : [...form.activeDays, day.value].sort())} style={[styles.day, { backgroundColor: selected ? colors.primary : colors.surface, borderColor: selected ? colors.primary : colors.border }]}><NexusText variant="caption" color={selected ? "#FFFFFF" : colors.text}>{day.label}</NexusText></Pressable>; })}</View></Group>
+            <Field label="Escola, trabalho e compromissos" value={form.schedule} onChangeText={(value) => patch("schedule", value)} multiline maxLength={600} placeholder="Estudo de manhã, curso quinta, treino sábado..." />
+            <ChoiceGroup title="Melhor período" options={[["manha","Manhã"],["tarde","Tarde"],["noite","Noite"],["flexivel","Flexível"]]} value={form.focusPeriod} onChange={(value) => patch("focusPeriod", value as Profile["focusPeriod"])} />
+            <ChoiceGroup title="Energia mais comum" options={[["baixa","Baixa"],["media","Média"],["alta","Alta"]]} value={form.energyLevel} onChange={(value) => patch("energyLevel", value as Profile["energyLevel"])} />
+          </> : null}
+
+          {step === 3 ? <>
+            {["Carreira e criação", "Aprendizado", "Execução", "Vida e corpo"].map((group) => <Group key={group} title={group}><View style={styles.chips}>{EVOLUTION_OPTIONS.filter((option) => option.group === group).map((option) => <ChoiceChip key={option.value} label={option.label} selected={form.evolution.primaryAreas.includes(option.value)} onPress={() => toggleArea(option.value, true)} />)}</View></Group>)}
+            <Card style={[styles.tipCard, { borderColor: `${colors.primary}55` }]}><NexusText variant="subtitle">Prioridade agora</NexusText><NexusText variant="caption" secondary>Os itens marcados acima formarão seu mapa principal. Use o campo abaixo para algo que não apareceu.</NexusText></Card>
+            <Field label="Outras áreas, separadas por vírgula" value={form.customAreasText} onChangeText={(value) => patch("customAreasText", value)} maxLength={300} placeholder="Design, música, cybersecurity..." />
+            <Field label="Quem você quer se tornar?" value={form.evolution.desiredIdentity} onChangeText={(value) => patchEvolution("desiredIdentity", value)} multiline maxLength={500} placeholder="Quero ser alguém disciplinado, excelente em..." />
+          </> : null}
+
+          {step === 4 ? <>
+            <Field label="Como está sua situação hoje?" value={form.evolution.currentSituation} onChangeText={(value) => patchEvolution("currentSituation", value)} multiline maxLength={800} placeholder="Seja honesto: nível atual, limitações e o que já tentou." />
+            <MultiChoice title="Maiores obstáculos" values={form.evolution.biggestObstacles} options={OBSTACLE_OPTIONS} onToggle={(value) => toggleString("biggestObstacles", value)} />
+            <MultiChoice title="Quando a procrastinação aparece" values={form.evolution.procrastinationTriggers} options={TRIGGER_OPTIONS} onToggle={(value) => toggleString("procrastinationTriggers", value)} />
+            <MultiChoice title="Forças que já possui" values={form.evolution.strengths} options={STRENGTH_OPTIONS} onToggle={(value) => toggleString("strengths", value)} />
+          </> : null}
+
+          {step === 5 ? <>
+            <ChoiceCards title="Como aprende melhor" options={LEARNING_STYLE_OPTIONS} value={form.evolution.learningStyle} onChange={(value) => patchEvolution("learningStyle", value)} />
+            <ChoiceCards title="Como quer ser cobrado" options={ACCOUNTABILITY_OPTIONS} value={form.evolution.accountabilityStyle} onChange={(value) => patchEvolution("accountabilityStyle", value)} />
+            <ChoiceGroup title="Tamanho ideal de uma sessão" options={[[15,"15 min"],[25,"25 min"],[45,"45 min"],[60,"60 min"],[90,"90 min"]]} value={form.evolution.sessionLength} onChange={(value) => patchEvolution("sessionLength", Number(value) as EvolutionProfile["sessionLength"])} />
+            <Field label="Minutos de aprendizado por semana" value={form.weeklyLearningMinutes} onChangeText={(value) => patch("weeklyLearningMinutes", value)} keyboardType="number-pad" maxLength={4} hint="O Professor distribui esse tempo sem lotar seus dias." />
+            <ChoiceGroup title="Seu nível geral agora" options={[["iniciante","Iniciante"],["intermediario","Intermediário"],["avancado","Avançado"]]} value={form.skillLevel} onChange={(value) => patch("skillLevel", value as Profile["skillLevel"])} />
+          </> : null}
+
+          {step === 6 ? <>
+            <Group title="Áreas que entram nas missões diárias"><View style={styles.chips}>{CATEGORIES.map((category) => { const selected = form.priorities.includes(category); return <ChoiceChip key={category} label={CATEGORY_LABELS[category]} selected={selected} onPress={() => patch("priorities", selected ? form.priorities.filter((item) => item !== category) : [...form.priorities, category])} />; })}</View></Group>
+            <ChoiceGroup title="Máximo de tarefas" options={[[2,"2"],[3,"3"],[4,"4"],[5,"5"]]} value={form.maxDailyTasks} onChange={(value) => patch("maxDailyTasks", Number(value))} />
+            <ChoiceGroup title="Intensidade" options={[["leve","Leve"],["equilibrado","Equilibrado"],["intenso","Intenso"]]} value={form.intensity} onChange={(value) => patch("intensity", value as Profile["intensity"])} />
+            <ChoiceGroup title="Tom do Nexus" options={[["direto","Direto"],["parceiro","Parceiro"],["treinador","Treinador"]]} value={form.assistantTone} onChange={(value) => patch("assistantTone", value as Profile["assistantTone"])} />
+            <ChoiceCards title="Gamificação" options={CHALLENGE_OPTIONS} value={form.evolution.challengeMode} onChange={(value) => { patchEvolution("challengeMode", value); patchEvolution("wantsBossChallenges", value === "boss"); }} />
+          </> : null}
+
+          {step === 7 ? <>
+            <Card style={[styles.professorCard, { backgroundColor: `${colors.primary}10`, borderColor: `${colors.primary}55` }]}>
+              <View style={styles.professorRow}><CompanionMascot mascot="atlas" state="thinking" size={76} /><View style={styles.flex}><NexusText variant="mono" color={colors.primarySoft}>PROFESSOR ATLAS</NexusText><NexusText variant="title">Seu mentor adaptativo</NexusText></View></View>
+              <NexusText secondary>“Posso construir uma trilha específica, combinar várias áreas ou esperar. Quando você voltar, lembrarei do ponto exato em que paramos.”</NexusText>
+            </Card>
+            <ChoiceCards title="O que deseja agora?" options={[
+              { value: "especifico" as const, label: "Dominar algo específico", description: "Um roadmap profundo e direto ao resultado" },
+              { value: "variedade" as const, label: "Evoluir em várias áreas", description: "Trilhas coordenadas sem sobrecarregar sua rotina" },
+              { value: "depois" as const, label: "Agora não", description: "O Professor continuará disponível no Nexus Brain" },
+            ]} value={form.evolution.professorScope} onChange={(value) => patchEvolution("professorScope", value)} />
+            {form.evolution.professorScope !== "depois" ? <>
+              <Field label={form.evolution.professorScope === "especifico" ? "O que quer dominar primeiro?" : "Quais assuntos quer evoluir?"} value={form.professorTopicsText} onChangeText={(value) => patch("professorTopicsText", value)} multiline maxLength={600} placeholder="Ex.: programação com IA, inglês, vendas..." hint="Separe assuntos por vírgula." />
+              <Field label="Qual resultado provaria que você evoluiu?" value={form.evolution.professorOutcome} onChangeText={(value) => patchEvolution("professorOutcome", value)} multiline maxLength={600} placeholder="Ex.: conseguir criar e vender um app completo sozinho." />
+            </> : <Card><NexusText variant="subtitle">Sem pressão.</NexusText><NexusText variant="caption" secondary>Abra a aba Brain e toque em Professor quando quiser começar. O diagnóstico de hoje continuará salvo.</NexusText></Card>}
+          </> : null}
+
+          {error ? <NexusText color={colors.danger} variant="caption">{error}</NexusText> : null}
+        </View>
+
+        <View style={styles.footer}>
+          {step > 0 ? <NexusButton label="Voltar" variant="ghost" onPress={() => { setError(""); setStep((current) => current - 1); }} style={styles.secondaryButton} /> : null}
+          <NexusButton label={step === TOTAL_STEPS - 1 ? "Ativar meu Nexus" : "Continuar"} onPress={next} loading={planGenerating} style={styles.primaryButton} />
+        </View>
+      </Screen>
+    </KeyboardAvoidingView>
+  );
 }
-function Group({ title, values, selected, onSelect }: { title: string; values: (readonly [string | number,string])[]; selected: string | number; onSelect: (value: string | number) => void }) { return <View style={styles.group}><NexusText variant="caption" secondary>{title}</NexusText><View style={styles.chips}>{values.map(([value,label]) => <ChoiceChip key={String(value)} label={label} selected={selected === value} onPress={() => onSelect(value)} />)}</View></View>; }
-function Toggle({ label, value, onPress }: { label: string; value: boolean; onPress: () => void }) { const { colors } = useNexus(); return <Pressable onPress={onPress} style={[styles.toggle, { borderColor: colors.border, backgroundColor: colors.surface }]}><NexusText>{label}</NexusText><View style={[styles.toggleBox, { backgroundColor: value ? colors.primary : colors.surfaceAlt }]}><NexusText color="#FFF">{value ? "✓" : ""}</NexusText></View></Pressable>; }
-function CardLike({ text, colors }: { text: string; colors: { surface: string; border: string } }) { return <View style={[styles.cardLike, { backgroundColor: colors.surface, borderColor: colors.border }]}><NexusText secondary>{text}</NexusText></View>; }
-const styles = StyleSheet.create({ flex: { flex: 1 }, header: { flexDirection: "row", alignItems: "center", gap: 12 }, intro: { marginTop: 18, gap: 8 }, form: { marginTop: 22, gap: 14 }, group: { gap: 8 }, chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, days: { flexDirection: "row", gap: 6 }, day: { flex: 1, minHeight: 42, borderWidth: 1, borderRadius: 12, alignItems: "center", justifyContent: "center" }, toggle: { minHeight: 58, borderWidth: 1, borderRadius: 15, paddingHorizontal: 13, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }, toggleBox: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center" }, cardLike: { minHeight: 72, borderWidth: 1, borderRadius: 16, justifyContent: "center", padding: 13 }, footer: { marginTop: 24, flexDirection: "row", gap: 10 } });
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) { return <View style={styles.group}><NexusText variant="caption" secondary>{title}</NexusText>{children}</View>; }
+function ChoiceGroup({ title, options, value, onChange }: { title: string; options: (readonly [string | number, string])[]; value: string | number; onChange: (value: string | number) => void }) { return <Group title={title}><View style={styles.chips}>{options.map(([optionValue, label]) => <ChoiceChip key={String(optionValue)} label={label} selected={value === optionValue} onPress={() => onChange(optionValue)} />)}</View></Group>; }
+function MultiChoice({ title, values, options, onToggle }: { title: string; values: string[]; options: string[]; onToggle: (value: string) => void }) { return <Group title={title}><View style={styles.chips}>{options.map((option) => <ChoiceChip key={option} label={option} selected={values.includes(option)} onPress={() => onToggle(option)} />)}</View></Group>; }
+function ChoiceCards<T extends string>({ title, options, value, onChange }: { title: string; options: { value: T; label: string; description: string }[]; value: T; onChange: (value: T) => void }) {
+  const { colors } = useNexus();
+  return <Group title={title}><View style={styles.cardChoices}>{options.map((option) => { const selected = value === option.value; return <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => onChange(option.value)} style={[styles.choiceCard, { backgroundColor: selected ? `${colors.primary}18` : colors.surface, borderColor: selected ? colors.primary : colors.border }]}><View style={[styles.choiceDot, { borderColor: selected ? colors.primary : colors.borderStrong }]}>{selected ? <View style={[styles.choiceDotFill, { backgroundColor: colors.primary }]} /> : null}</View><View style={styles.flex}><NexusText variant="subtitle">{option.label}</NexusText><NexusText variant="caption" secondary>{option.description}</NexusText></View></Pressable>; })}</View></Group>;
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 }, header: { flexDirection: "row", alignItems: "center", gap: 13, marginBottom: 14 }, headerText: { flex: 1, gap: 2 }, duo: { flexDirection: "row", alignItems: "flex-end", marginRight: 2 },
+  intro: { gap: 10, marginTop: 28, marginBottom: 24 }, form: { gap: 18 }, group: { gap: 9 }, chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  dayRow: { flexDirection: "row", justifyContent: "space-between", gap: 6 }, day: { width: 42, height: 42, borderRadius: 13, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  footer: { flexDirection: "row", gap: 10, marginTop: 30 }, secondaryButton: { flex: 0.7 }, primaryButton: { flex: 1.5 }, tipCard: { gap: 6 },
+  cardChoices: { gap: 9 }, choiceCard: { minHeight: 72, borderRadius: 17, borderWidth: 1, padding: 13, flexDirection: "row", alignItems: "center", gap: 12 },
+  choiceDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: "center", justifyContent: "center" }, choiceDotFill: { width: 10, height: 10, borderRadius: 5 },
+  professorCard: { gap: 14, padding: 18 }, professorRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+});

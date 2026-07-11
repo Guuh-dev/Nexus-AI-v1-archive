@@ -8,49 +8,39 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
+import { AppState } from "react-native";
 import * as Haptics from "expo-haptics";
-import { DEFAULT_APP_DATA, PRIORITY_XP } from "@/constants/defaults";
+import { DEFAULT_APP_DATA, DEFAULT_EVOLUTION_PROFILE, PRIORITY_XP } from "@/constants/defaults";
+import { createStarterRoadmap, EVOLUTION_AREA_LABELS, nextRoadmapLesson } from "@/features/learning/roadmap";
 import { archivePlan, carryOverTasks, rolloverIfNeeded } from "@/features/planning/rollover";
-import {
-  applyReplanProposal as applyReplanLogic,
-  buildBrainContext,
-  buildProfessorRoadmapLocal,
-  buildReplanProposalLocal,
-  calculateAttributes,
-  captureDraftToTask,
-  createWeeklyReviewLocal,
-  inferMemoriesFromMessage,
-  parseQuickCaptureLocal,
-  summarizeConversationLocal,
-} from "@/features/evolution/evolution.logic";
 import { addTask, deleteTask, postponeTask, toggleMainMission, toggleTaskCompletion, updateTask } from "@/features/tasks/task.logic";
+import { evolutionProfileSchema } from "@/schemas/expansion.schema";
 import { profileSchema } from "@/schemas/profile.schema";
-import { buildAiRequest, requestNexusAi, streamBrainResponse } from "@/services/nexus-ai.service";
+import { askNexus, createLocalWeeklyReview } from "@/services/assistant.service";
 import { generateLocalPlan, generatePlan } from "@/services/planning.service";
 import { nexusRepository } from "@/services/storage.service";
 import { consumeAndroidWidgetActions, updateAndroidWidget } from "@/services/widget.service";
 import { getColors, type NexusColors } from "@/theme/theme";
 import type {
   AppData,
-  BrainConversation,
-  BrainMemory,
+  AssistantAction,
+  AssistantResponse,
   Category,
-  CommandCenterPreferences,
-  FeatureKey,
-  FocusMode,
+  ChatKind,
+  ChatThread,
+  EvolutionProfile,
   FocusSession,
   Habit,
+  LearningRoadmap,
   OnboardingDraft,
   Operation,
   Preferences,
   Priority,
+  ProfessorIntake,
   Profile,
-  ProfessorMode,
-  QuickCaptureDraft,
-  ReplanProposal,
   Task,
+  WeeklyPlanItem,
   WeeklyReview,
-  WidgetInstancePreferences,
 } from "@/types";
 import { localDateKey } from "@/utils/dates";
 import { createId } from "@/utils/ids";
@@ -59,155 +49,156 @@ import { normalizeHexColor, sanitizeText } from "@/utils/text";
 const LOADING_STAGES = [
   "Entendendo sua missão...",
   "Organizando suas prioridades...",
-  "Protegendo seu histórico...",
-  "Preparando seu Command Center...",
+  "Montando um plano realista...",
+  "Preparando seu painel...",
 ] as const;
 
-type TaskInput = { title: string; description?: string; category: Category; priority: Priority; estimatedMinutes: number; recurring: boolean };
-type PreferencesPatch = Omit<Partial<Preferences>, "widget" | "featureFlags" | "commandCenter"> & {
-  widget?: Partial<Preferences["widget"]>;
-  featureFlags?: Partial<Preferences["featureFlags"]>;
-  commandCenter?: Partial<CommandCenterPreferences>;
+type TaskInput = {
+  title: string;
+  description?: string;
+  category: Category;
+  priority: Priority;
+  estimatedMinutes: number;
+  recurring: boolean;
 };
+
+type CaptureResult = NonNullable<AssistantResponse["capture"]>;
 
 type NexusContextValue = {
   data: AppData;
   colors: NexusColors;
   ready: boolean;
   planGenerating: boolean;
-  brainGenerating: boolean;
+  assistantBusy: boolean;
   loadingStage: string;
   toast: string | null;
   updateOnboardingDraft: (patch: OnboardingDraft) => void;
   completeOnboarding: (profile: Profile) => Promise<void>;
+  completeDiscovery: (evolution: EvolutionProfile) => boolean;
   cancelPlanGeneration: () => void;
-  replanDay: () => Promise<void>;
+  cancelAssistant: () => void;
+  replanDay: (context?: { reason?: string; minutesRemaining?: number; currentEnergy?: Profile["energyLevel"]; preserveTaskIds?: string[] }) => Promise<void>;
   toggleTask: (taskId: string) => void;
   toggleMission: () => void;
   addTask: (input: TaskInput) => void;
   updateTask: (taskId: string, patch: Partial<TaskInput>) => void;
   deleteTask: (taskId: string) => void;
   postponeTask: (taskId: string) => void;
-  scheduleTask: (taskId: string, date: string) => void;
   updateProfile: (patch: Partial<Profile>) => boolean;
-  updatePreferences: (patch: PreferencesPatch) => void;
-  updateCommandCenter: (patch: Partial<CommandCenterPreferences>) => void;
-  toggleFeature: (key: FeatureKey, enabled: boolean) => void;
-  upsertWidgetInstance: (instance: WidgetInstancePreferences) => void;
-  deleteWidgetInstance: (id: string) => void;
-  selectMascot: (id: string) => void;
+  updatePreferences: (patch: Omit<Partial<Preferences>, "widget" | "dashboard" | "mascot"> & { widget?: Partial<Preferences["widget"]>; dashboard?: Partial<Preferences["dashboard"]>; mascot?: Partial<Preferences["mascot"]> }) => void;
   finishFocusSession: (session: FocusSession, markTaskComplete: boolean) => void;
-  startFocus: (input: { taskId?: string; taskTitle: string; category?: Category; mode: FocusMode; durationMinutes: number; intention: string; measurableGoal: string }) => void;
-  pauseFocus: () => void;
-  resumeFocus: () => void;
-  cancelFocus: () => void;
-  completeActiveFocus: (markTaskComplete: boolean, reflection?: string) => void;
-  createConversation: (title?: string) => string;
-  selectConversation: (id: string) => void;
-  renameConversation: (id: string, title: string) => void;
-  archiveConversation: (id: string, archived?: boolean) => void;
-  deleteConversation: (id: string) => void;
-  sendBrainMessage: (content: string, conversationId?: string) => Promise<void>;
-  regenerateLastBrainAnswer: (conversationId?: string) => Promise<void>;
-  cancelBrain: () => void;
-  upsertMemory: (memory: BrainMemory) => void;
-  deleteMemory: (id: string) => void;
-  proposeReplan: (options: { remainingMinutes: number; energy: "baixa" | "media" | "alta"; reason?: string }) => Promise<ReplanProposal | null>;
-  confirmReplan: (decisions: Record<string, "postpone" | "remove" | "keep">) => void;
-  cancelReplan: () => void;
-  parseQuickCapture: (text: string) => Promise<QuickCaptureDraft>;
-  saveQuickCapture: (draft: QuickCaptureDraft) => void;
-  deleteQuickCaptureDraft: (id: string) => void;
+  createThread: (kind: ChatKind) => string;
+  selectThread: (kind: ChatKind, threadId: string) => void;
+  renameThread: (threadId: string, title: string) => void;
+  archiveThread: (threadId: string) => void;
+  deleteThread: (threadId: string) => void;
+  sendChatMessage: (threadId: string, content: string) => Promise<void>;
+  deleteMemory: (memoryId: string) => void;
+  toggleMemoryPinned: (memoryId: string) => void;
+  applyAssistantAction: (threadId: string, actionId: string, accept: boolean) => Promise<void>;
+  createRoadmap: (topic: string, intake?: ProfessorIntake) => Promise<void>;
+  toggleRoadmapLesson: (roadmapId: string, lessonId: string) => void;
+  setActiveRoadmap: (roadmapId: string) => void;
+  quickCapture: (text: string) => Promise<CaptureResult | null>;
+  saveCapture: (capture: CaptureResult) => void;
   generateWeeklyReview: () => Promise<WeeklyReview>;
-  configureProfessor: (mode: ProfessorMode, learningGoal?: string) => Promise<void>;
-  completeProfessorStep: (stepId: string, masteryScore: number) => void;
-  upsertHabit: (habit: Habit) => void;
-  deleteHabit: (id: string) => void;
-  toggleHabitToday: (id: string) => void;
-  upsertOperation: (operation: Operation) => void;
-  deleteOperation: (id: string) => void;
+  createOperation: (input: Pick<Operation, "title" | "objective" | "deadline"> & { phaseTitles: string[] }) => void;
+  toggleOperationPhase: (operationId: string, phaseId: string) => void;
+  createHabit: (input: Pick<Habit, "title" | "category" | "activeDays" | "targetPerWeek"> & { reminderTime?: string }) => void;
+  toggleHabitToday: (habitId: string) => void;
+  addWeeklyPlanItem: (input: Omit<WeeklyPlanItem, "id" | "completed">) => void;
+  moveWeeklyPlanItem: (itemId: string, date: string) => void;
   resetToday: () => void;
   resetAll: () => Promise<void>;
   clearTemporary: () => Promise<void>;
   importBackup: (json: string) => Promise<void>;
   exportBackup: () => string;
-  createCheckpoint: (label: string) => Promise<void>;
-  rollbackMigration: () => Promise<boolean>;
   dismissToast: () => void;
   dismissWarnings: () => void;
 };
 
 const NexusContext = createContext<NexusContextValue | null>(null);
-function cloneDefaultData(): AppData { return { ...(JSON.parse(JSON.stringify(DEFAULT_APP_DATA)) as AppData), installationId: createId("install") }; }
+
+function cloneDefaultData(): AppData {
+  return { ...(JSON.parse(JSON.stringify(DEFAULT_APP_DATA)) as AppData), installationId: createId("install") };
+}
 
 function unlockAchievements(data: AppData): AppData {
-  const existing = new Set(data.progress.achievements.map((item) => item.id));
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const completedToday = data.activePlan?.tasks.filter((task) => task.completed).length ?? 0;
-  const challengeCandidates = data.profile?.challengesEnabled && data.profile.gamificationIntensity !== "desativada" ? [
-    { id: `daily-${todayKey}`, type: "diario" as const, title: "Trinca de execução", description: "Conclua três tarefas reais hoje.", target: 3, progress: completedToday, xpReward: 30 },
-    { id: `focus-${todayKey}`, type: "diario" as const, title: "Bloco protegido", description: "Acumule 25 minutos de foco hoje.", target: 25, progress: Math.floor(data.progress.focusSessions.filter((session) => session.completedAt.slice(0, 10) === todayKey).reduce((sum, session) => sum + (session.totalFocusSeconds ?? session.elapsedSeconds), 0) / 60), xpReward: 25 },
-    ...(data.profile.bossesEnabled && data.operations.some((operation) => operation.status === "ativa") ? [{ id: `boss-${todayKey}`, type: "boss" as const, title: "Chefe da Operação", description: "Conclua uma fase da operação ativa.", target: 1, progress: data.operations.some((operation) => operation.status === "ativa" && operation.phases.some((phase) => phase.completed)) ? 1 : 0, xpReward: 75 }] : []),
-  ] : [];
-  const oldChallenges = new Map(data.progress.challenges.map((challenge) => [challenge.id, challenge]));
+  const today = localDateKey(new Date(), data.profile?.timezone);
+  const todayCompleted = data.activePlan?.date === today ? data.activePlan.tasks.filter((task) => task.completed).length ?? 0 : 0;
+  const todayFocus = Math.floor(data.progress.focusSessions.filter((session) => localDateKey(new Date(session.completedAt), data.profile?.timezone) === today && session.status === "completed").reduce((sum, session) => sum + session.elapsedSeconds, 0) / 60);
+  const expiresAt = new Date(`${today}T23:59:59.999Z`).toISOString();
+  const configured = data.preferences.gamificationMode === "desativado" ? [] : [
+    { id: `daily-tasks-${today}`, title: "Ritmo de execução", description: "Conclua duas tarefas hoje.", type: "daily" as const, target: 2, progress: todayCompleted, xpReward: 30, completed: todayCompleted >= 2, expiresAt },
+    { id: `daily-focus-${today}`, title: "Bloco sem distrações", description: "Acumule 25 minutos de foco.", type: "daily" as const, target: 25, progress: todayFocus, xpReward: 25, completed: todayFocus >= 25, expiresAt },
+    ...(data.preferences.gamificationMode === "boss" || data.preferences.gamificationMode === "operacao" ? [{ id: `boss-${today}`, title: "BOSS: Resistência do dia", description: "Conclua a missão principal e três tarefas.", type: "boss" as const, target: 4, progress: todayCompleted + (data.activePlan?.mainMission.completed ? 1 : 0), xpReward: 100, completed: Boolean(data.activePlan?.mainMission.completed && todayCompleted >= 3), expiresAt }] : []),
+  ];
+  const previous = new Map(data.progress.challenges.map((challenge) => [challenge.id, challenge]));
   let challengeXp = 0;
-  const challenges = challengeCandidates.map((candidate) => {
-    const previous = oldChallenges.get(candidate.id);
-    const completedNow = candidate.progress >= candidate.target;
-    const completedAt = previous?.completedAt ?? (completedNow ? new Date().toISOString() : undefined);
-    const rewardToken = `challenge:${candidate.id}`;
-    if (completedNow && !previous?.completedAt && !data.processedActionIds.includes(rewardToken)) challengeXp += candidate.xpReward;
-    return { ...candidate, ...(completedAt ? { completedAt } : {}) };
-  });
-  const challengeTokens = challengeCandidates.filter((item) => item.progress >= item.target).map((item) => `challenge:${item.id}`);
-  const completedTasks = data.history.reduce((total, day) => total + day.completedTasks, 0) + (data.activePlan?.tasks.filter((task) => task.completed).length ?? 0);
-  const focusMinutes = Math.floor(data.progress.focusSessions.reduce((sum, session) => sum + (session.totalFocusSeconds ?? session.elapsedSeconds), 0) / 60);
+  const updatedConfigured = configured.map((challenge) => { const old = previous.get(challenge.id); if (challenge.completed && !old?.completed) challengeXp += challenge.xpReward; return challenge; });
+  const configuredIds = new Set(updatedConfigured.map((challenge) => challenge.id));
+  const challenges = [...data.progress.challenges.filter((challenge) => !configuredIds.has(challenge.id)), ...updatedConfigured].slice(-100);
+  let next: AppData = challengeXp || JSON.stringify(challenges) !== JSON.stringify(data.progress.challenges)
+    ? { ...data, progress: { ...data.progress, totalXp: data.progress.totalXp + challengeXp, challenges } }
+    : data;
+  const existing = new Set(next.progress.achievements.map((item) => item.id));
+  const completedTasks = next.history.reduce((total, day) => total + day.completedTasks, 0) + (next.activePlan?.tasks.filter((task) => task.completed).length ?? 0);
+  const focusMinutes = Math.floor(next.progress.focusSessions.reduce((sum, session) => sum + session.elapsedSeconds, 0) / 60);
+  const completedLessons = next.learning.roadmaps.flatMap((roadmap) => roadmap.phases).flatMap((phase) => phase.lessons).filter((lesson) => lesson.completed).length;
   const candidates = [
     completedTasks >= 1 ? { id: "first-task", title: "Primeiro movimento", description: "Concluiu a primeira tarefa.", icon: "◆" } : null,
     completedTasks >= 10 ? { id: "ten-tasks", title: "Executor em formação", description: "Concluiu 10 tarefas.", icon: "⚡" } : null,
     focusMinutes >= 25 ? { id: "focus-25", title: "Foco travado", description: "Completou 25 minutos de foco.", icon: "◉" } : null,
-    data.progress.currentStreak >= 3 ? { id: "streak-3", title: "Sequência iniciada", description: "Manteve três dias produtivos.", icon: "♨" } : null,
-    data.professor.masteryScore >= 50 ? { id: "professor-50", title: "Aprendiz deliberado", description: "Atingiu 50% de domínio numa trilha.", icon: "✦" } : null,
+    focusMinutes >= 500 ? { id: "focus-500", title: "Mente de aço", description: "Acumulou 500 minutos de foco.", icon: "◎" } : null,
+    next.progress.currentStreak >= 3 ? { id: "streak-3", title: "Sequência iniciada", description: "Manteve três dias produtivos.", icon: "♨" } : null,
+    completedLessons >= 5 ? { id: "student-5", title: "Aprendiz deliberado", description: "Concluiu cinco lições do Professor Atlas.", icon: "◇" } : null,
+    next.operations.some((operation) => operation.status === "completed") ? { id: "operation-1", title: "Operação concluída", description: "Levou uma operação até o fim.", icon: "★" } : null,
   ].filter((candidate): candidate is NonNullable<typeof candidate> => Boolean(candidate));
   const additions = candidates.filter((candidate) => !existing.has(candidate.id)).map((candidate) => ({ ...candidate, unlockedAt: new Date().toISOString() }));
-  const attributes = calculateAttributes(data);
-  const mascotLevel = Math.max(1, Math.floor((data.progress.totalXp + challengeXp) / 500) + 1);
-  const challengesChanged = JSON.stringify(challenges) !== JSON.stringify(data.progress.challenges);
-  if (!additions.length && challengeXp === 0 && !challengesChanged && JSON.stringify(attributes) === JSON.stringify(data.progress.attributes) && mascotLevel === data.progress.mascotLevel) return data;
-  return { ...data, processedActionIds: [...new Set([...data.processedActionIds, ...challengeTokens])].slice(-5000), progress: { ...data.progress, totalXp: data.progress.totalXp + challengeXp, attributes, mascotLevel, challenges, achievements: [...data.progress.achievements, ...additions] } };
+  if (!additions.length) return next;
+  next = { ...next, progress: { ...next.progress, achievements: [...next.progress.achievements, ...additions] } };
+  return next;
 }
 
-function snapshotFocus(data: AppData, now = Date.now()): AppData {
-  const active = data.activeFocus;
-  if (!active || active.status !== "running") return data;
-  const anchor = Date.parse(active.resumedAt ?? active.startedAt);
-  if (!Number.isFinite(anchor)) return data;
-  const elapsed = Math.max(0, Math.floor((now - anchor) / 1000));
-  if (elapsed <= 0) return data;
+function initializeProfessor(data: AppData, profile: Profile): AppData {
+  const evolution = profile.evolution;
+  if (!evolution || evolution.professorScope === "depois") return data;
+  const areaTopics = evolution.primaryAreas.map((area) => EVOLUTION_AREA_LABELS[area]);
+  const topics = (evolution.professorTopics.length ? evolution.professorTopics : areaTopics).slice(0, evolution.professorScope === "especifico" ? 1 : 4);
+  const existing = new Set(data.learning.roadmaps.map((roadmap) => roadmap.topic.toLocaleLowerCase("pt-BR")));
+  const pendingTopics = [...data.learning.pendingTopics, ...topics]
+    .map((topic) => sanitizeText(topic, 160))
+    .filter((topic) => topic.length >= 2 && !existing.has(topic.toLocaleLowerCase("pt-BR")))
+    .filter((topic, index, all) => all.findIndex((candidate) => candidate.toLocaleLowerCase("pt-BR") === topic.toLocaleLowerCase("pt-BR")) === index)
+    .slice(0, 24);
+  if (!pendingTopics.length && data.learning.professorEnabled) return data;
+  const now = new Date().toISOString();
+  const professorThread = data.brain.threads.find((thread) => thread.kind === "professor" && !thread.archived);
+  const thread: ChatThread = professorThread ?? {
+    id: createId("professor-chat"), kind: "professor", title: "Professor Atlas", summary: "", createdAt: now, updatedAt: now, archived: false,
+    messages: [{ id: createId("message"), role: "assistant", content: `Eu sou o Professor Atlas, parceiro do Nexus. Antes de montar seu roadmap${topics.length ? ` de ${topics.join(", ")}` : ""}, vou descobrir o que você já sabe, o que tentou e qual resultado provará seu domínio. Depois ajustarei a trilha conforme você aprende — sem pular fundamentos.`, createdAt: now }],
+  };
   return {
     ...data,
-    activeFocus: {
-      ...active,
-      remainingSeconds: Math.max(0, active.remainingSeconds - elapsed),
-      totalFocusSeconds: active.totalFocusSeconds + Math.min(elapsed, active.remainingSeconds),
-      resumedAt: new Date(now).toISOString(),
-      status: active.remainingSeconds - elapsed <= 0 ? "paused" : "running",
-      ...(active.remainingSeconds - elapsed <= 0 ? { pausedAt: new Date(now).toISOString() } : {}),
+    brain: {
+      ...data.brain,
+      threads: professorThread ? data.brain.threads : [thread, ...data.brain.threads],
+      activeProfessorThreadId: thread.id,
     },
+    learning: { ...data.learning, professorEnabled: true, pendingTopics },
   };
 }
 
-function localBrainReply(data: AppData, message: string): string {
-  const pending = data.activePlan?.tasks.filter((task) => !task.completed) ?? [];
-  if (/cansad|energia baixa|sem energia/i.test(message)) {
-    const essential = pending.sort((a, b) => (a.priority === "alta" ? -1 : b.priority === "alta" ? 1 : a.estimatedMinutes - b.estimatedMinutes))[0];
-    return essential
-      ? `Entendi. Hoje eu reduziria o campo de batalha para uma missão: **${essential.title}** por ${Math.min(essential.estimatedMinutes, 35)} minutos. Posso montar uma prévia de replanejamento sem tocar no seu XP nem no histórico.`
-      : "Seu plano já está limpo. Minha sugestão é fazer uma sessão curta de recuperação e registrar como você está, sem inventar tarefas só para preencher a tela.";
-  }
-  if (/reorgan|replanej|plano/i.test(message)) return "Posso preparar uma prévia comparando o plano atual com uma versão mais leve. Nada será alterado até você confirmar o destino de cada pendência.";
-  if (/progresso|como estou|desempenho/i.test(message)) return `Você está com ${data.progress.totalXp} XP, streak de ${data.progress.currentStreak} dia(s) e atributos atuais de Foco ${data.progress.attributes.foco}, Execução ${data.progress.attributes.execucao}, Consistência ${data.progress.attributes.consistencia} e Disciplina ${data.progress.attributes.disciplina}.`;
-  return `Estou usando sua missão, plano atual, progresso e memórias ativas. O próximo movimento mais seguro é escolher uma entrega concreta ligada a “${data.profile?.mainGoal ?? "sua missão"}” e proteger um bloco sem distrações. Posso transformar isso em tarefa, sessão de foco ou proposta de plano.`;
+function threadTitle(content: string): string {
+  const cleaned = sanitizeText(content, 80);
+  return cleaned.length > 42 ? `${cleaned.slice(0, 39)}...` : cleaned || "Nova conversa";
+}
+
+function compactThreadSummary(thread: ChatThread, nextContent: string): string {
+  if (thread.messages.length < 36) return thread.summary;
+  const older = thread.messages.slice(0, Math.max(0, thread.messages.length - 30));
+  const additions = older.slice(-12).map((message) => `${message.role === "user" ? "Usuário" : "Nexus"}: ${sanitizeText(message.content, 240)}`).join("\n");
+  return sanitizeText(`${thread.summary}\n${additions}\nÚltima continuidade: ${sanitizeText(nextContent, 240)}`, 6000);
 }
 
 export function NexusProvider({ children }: PropsWithChildren) {
@@ -215,276 +206,480 @@ export function NexusProvider({ children }: PropsWithChildren) {
   const dataRef = useRef(data);
   const [ready, setReady] = useState(false);
   const [planGenerating, setPlanGenerating] = useState(false);
-  const [brainGenerating, setBrainGenerating] = useState(false);
+  const [assistantBusy, setAssistantBusy] = useState(false);
   const [loadingStageIndex, setLoadingStageIndex] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const generationController = useRef<AbortController | null>(null);
-  const brainController = useRef<AbortController | null>(null);
   const generationPromise = useRef<Promise<void> | null>(null);
+  const assistantController = useRef<AbortController | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast(message); toastTimer.current = setTimeout(() => setToast(null), 3600);
+    setToast(message);
+    toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
   const persist = useCallback((next: AppData) => {
     void nexusRepository.save(next).then(() => updateAndroidWidget(next)).catch(() => showToast("Não foi possível salvar agora. Tentaremos novamente na próxima alteração."));
   }, [showToast]);
 
-  const replace = useCallback((next: AppData, message?: string) => {
-    const evolved = unlockAchievements(next); dataRef.current = evolved; setData(evolved); persist(evolved); if (message) showToast(message);
+  const commit = useCallback((update: (current: AppData) => AppData, message?: string) => {
+    const next = unlockAchievements(update(dataRef.current));
+    dataRef.current = next;
+    setData(next);
+    persist(next);
+    if (message) showToast(message);
   }, [persist, showToast]);
 
-  const commit = useCallback((update: (current: AppData) => AppData, message?: string) => replace(update(dataRef.current), message), [replace]);
+  const syncWidgetActions = useCallback(async () => {
+    const actions = await consumeAndroidWidgetActions();
+    if (!actions.length) return;
+    commit((current) => actions.reduce((next, action) => {
+      if (action.type === "toggle_task") {
+        const task = next.activePlan?.tasks.find((item) => item.id === action.taskId);
+        if (task && task.completed !== action.completed) return toggleTaskCompletion(next, task.id);
+      }
+      return next;
+    }, current), "Ações feitas no widget foram sincronizadas.");
+  }, [commit]);
 
   useEffect(() => {
     let mounted = true;
-    void nexusRepository.load().then(async (loaded) => {
+    void nexusRepository.load().then((loaded) => {
       if (!mounted) return;
-      const recoveredFocus = snapshotFocus(loaded);
-      const rollover = rolloverIfNeeded(recoveredFocus);
-      let next = unlockAchievements(rollover.data);
-      const widgetActions = await consumeAndroidWidgetActions();
-      for (const action of widgetActions) {
-        if (next.processedActionIds.includes(action.id)) continue;
-        if (action.type === "set_task_completed" && action.taskId && typeof action.completed === "boolean") {
-          const task = next.activePlan?.tasks.find((item) => item.id === action.taskId);
-          if (task && task.completed !== action.completed) next = toggleTaskCompletion(next, task.id);
-        }
-        next = { ...next, processedActionIds: [...next.processedActionIds, action.id].slice(-5000) };
+      const rollover = rolloverIfNeeded(loaded);
+      dataRef.current = rollover.data;
+      setData(rollover.data);
+      setReady(true);
+      void syncWidgetActions();
+      if (rollover.rolledOver) {
+        persist(rollover.data);
+        showToast("Novo dia detectado. Sua missão foi preparada sem duplicar tarefas.");
       }
-      if (widgetActions.length) next = unlockAchievements(next);
-      dataRef.current = next; setData(next); setReady(true);
-      if (widgetActions.length) persist(next);
-      if (loaded.storageVersion === 2 && loaded.lastMigrationBackupAt && loaded.corruptionWarnings.length === 0) {
-        const checkpoints = await nexusRepository.listCheckpoints();
-        if (checkpoints.length === 0) await nexusRepository.createCheckpoint("Checkpoint automático após atualização v2", next);
-      }
-      if (rollover.rolledOver) { persist(next); showToast("Novo dia detectado. Sua missão foi preparada sem duplicar tarefas."); }
-      if (next.activeFocus?.remainingSeconds === 0) showToast("Sua sessão terminou enquanto o app estava fechado. Revise e conclua quando estiver pronto.");
     });
-    return () => { mounted = false; generationController.current?.abort(); brainController.current?.abort(); if (toastTimer.current) clearTimeout(toastTimer.current); };
-  }, [persist, showToast]);
+    const subscription = AppState.addEventListener("change", (state) => { if (state === "active") void syncWidgetActions(); });
+    return () => {
+      mounted = false;
+      subscription.remove();
+      generationController.current?.abort();
+      assistantController.current?.abort();
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, [persist, showToast, syncWidgetActions]);
 
   useEffect(() => {
     if (!planGenerating) return;
-    setLoadingStageIndex(0); const interval = setInterval(() => setLoadingStageIndex((current) => Math.min(3, current + 1)), 2300); return () => clearInterval(interval);
+    setLoadingStageIndex(0);
+    const interval = setInterval(() => setLoadingStageIndex((current) => Math.min(3, current + 1)), 2300);
+    return () => clearInterval(interval);
   }, [planGenerating]);
 
-  const runGeneration = useCallback((profile: Profile, mode: "onboarding" | "replan" | "rollover"): Promise<void> => {
+  const runGeneration = useCallback((profile: Profile, mode: "onboarding" | "replan" | "rollover", context?: { reason?: string; minutesRemaining?: number; currentEnergy?: Profile["energyLevel"]; preserveTaskIds?: string[] }): Promise<void> => {
     if (generationPromise.current) return generationPromise.current;
-    const controller = new AbortController(); generationController.current = controller; setPlanGenerating(true);
+    const controller = new AbortController();
+    generationController.current = controller;
+    setPlanGenerating(true);
     const promise = (async () => {
-      const date = localDateKey(new Date(), profile.timezone); const requestId = createId(mode); const currentData = dataRef.current;
-      if (mode === "replan") await nexusRepository.createCheckpoint("Antes do replanejamento por IA", currentData);
-      const response = await generatePlan({ profile, date, requestId, clientId: currentData.installationId, carryOver: mode === "replan" || mode === "rollover" ? carryOverTasks(currentData) : [] }, { signal: controller.signal });
+      const date = localDateKey(new Date(), profile.timezone);
+      const requestId = createId(mode);
+      const currentData = dataRef.current;
+      const activeRoadmap = currentData.learning.roadmaps.find((roadmap) => roadmap.id === currentData.learning.activeRoadmapId && roadmap.status === "active" && roadmap.intake?.includeInDailyPlan !== false);
+      const learningLesson = activeRoadmap ? nextRoadmapLesson(activeRoadmap) : undefined;
+      const requestContext = {
+        ...(context ?? {}),
+        ...(activeRoadmap && learningLesson ? { learning: { topic: activeRoadmap.topic, nextLesson: learningLesson.title, estimatedMinutes: learningLesson.estimatedMinutes } } : {}),
+      };
+      const rolloverSnapshot = mode === "rollover" ? JSON.stringify({ plan: currentData.activePlan ?? null, profile: currentData.profile ?? null }) : null;
+      const base: AppData = {
+        ...currentData,
+        profile,
+        onboardingDraft: profile,
+        onboardingCompleted: mode === "onboarding" ? false : currentData.onboardingCompleted,
+        discoveryCompleted: Boolean(profile.evolution),
+        lastAiAttemptDate: date,
+      };
+      dataRef.current = base;
+      setData(base);
+      persist(base);
+      const response = await generatePlan({
+        profile, date, requestId, clientId: currentData.installationId,
+        carryOver: mode === "replan" && context?.preserveTaskIds
+          ? (currentData.activePlan?.tasks.filter((task) => context.preserveTaskIds?.includes(task.id) && !task.completed) ?? []).slice(0, 2)
+          : mode === "replan" || mode === "rollover" ? carryOverTasks(currentData) : [],
+        ...(Object.keys(requestContext).length ? { context: requestContext } : {}),
+      }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       const latest = dataRef.current;
+      if (mode === "rollover" && rolloverSnapshot !== JSON.stringify({ plan: latest.activePlan ?? null, profile: latest.profile ?? null })) {
+        const preserved = { ...latest, lastAiAttemptDate: date };
+        dataRef.current = preserved; setData(preserved); persist(preserved);
+        showToast("Mantivemos seu plano local porque você já começou a editar ou executar o dia.");
+        return;
+      }
       const history = mode === "replan" && latest.activePlan ? [...latest.history, archivePlan(latest, latest.activePlan)].slice(-3660) : latest.history;
-      replace({ ...latest, profile, onboardingDraft: {}, onboardingCompleted: true, activePlan: response.plan, history, lastGeneratedDate: date, lastAiAttemptDate: date }, response.warning);
+      const next = initializeProfessor({
+        ...latest, profile, onboardingDraft: {}, onboardingCompleted: true, discoveryCompleted: Boolean(profile.evolution), activePlan: response.plan,
+        history, lastGeneratedDate: date, lastAiAttemptDate: date,
+      }, profile);
+      dataRef.current = next; setData(next); persist(next);
+      if (response.warning) showToast(response.warning);
     })().catch(() => {
       if (controller.signal.aborted) return;
       const date = localDateKey(new Date(), profile.timezone);
-      replace({ ...dataRef.current, profile, onboardingCompleted: true, onboardingDraft: {}, activePlan: generateLocalPlan({ profile, date, requestId: createId("safe"), clientId: dataRef.current.installationId }, "O Nexus ativou o modo local de segurança."), lastGeneratedDate: date, lastAiAttemptDate: date }, "O Nexus ativou o modo local de segurança.");
-    }).finally(() => { generationPromise.current = null; generationController.current = null; setPlanGenerating(false); });
-    generationPromise.current = promise; return promise;
-  }, [replace]);
+      commit((current) => initializeProfessor({
+        ...current, profile, onboardingCompleted: true, discoveryCompleted: Boolean(profile.evolution), onboardingDraft: {},
+        activePlan: generateLocalPlan({ profile, date, requestId: createId("safe"), clientId: current.installationId }, "O Nexus ativou o modo local de segurança."),
+        lastGeneratedDate: date, lastAiAttemptDate: date,
+      }, profile), "O Nexus ativou o modo local de segurança.");
+    }).finally(() => {
+      generationPromise.current = null;
+      generationController.current = null;
+      setPlanGenerating(false);
+    });
+    generationPromise.current = promise;
+    return promise;
+  }, [commit, persist, showToast]);
 
-  const completeOnboarding = useCallback(async (profile: Profile) => { const parsed = profileSchema.safeParse(profile); if (!parsed.success) throw new Error("Perfil incompleto"); await runGeneration(parsed.data, "onboarding"); }, [runGeneration]);
-  const replanDay = useCallback(async () => { if (dataRef.current.profile) await runGeneration(dataRef.current.profile, "replan"); }, [runGeneration]);
+  useEffect(() => {
+    if (!ready || planGenerating) return;
+    const current = dataRef.current;
+    if (!current.profile || !current.onboardingCompleted || !current.activePlan) return;
+    const today = localDateKey(new Date(), current.profile.timezone);
+    const fresh = current.activePlan.date === today && current.activePlan.source === "offline" && current.activePlan.requestId.startsWith("rollover-") && current.lastAiAttemptDate !== today;
+    if (!fresh || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+    void runGeneration(current.profile, "rollover");
+  }, [planGenerating, ready, runGeneration]);
 
-  const updatePreferences = useCallback((patch: PreferencesPatch) => {
-    commit((current) => ({
+  const completeOnboarding = useCallback(async (profile: Profile) => {
+    const parsed = profileSchema.safeParse(profile);
+    if (!parsed.success) throw new Error("Perfil incompleto");
+    await runGeneration(parsed.data, "onboarding");
+  }, [runGeneration]);
+
+  const completeDiscovery = useCallback((evolution: EvolutionProfile): boolean => {
+    const currentProfile = dataRef.current.profile;
+    const parsed = evolutionProfileSchema.safeParse(evolution);
+    if (!currentProfile || !parsed.success) return false;
+    const profile = { ...currentProfile, evolution: parsed.data, updatedAt: new Date().toISOString() };
+    const profileResult = profileSchema.safeParse(profile);
+    if (!profileResult.success) return false;
+    commit((current) => initializeProfessor({
       ...current,
-      preferences: {
-        ...current.preferences,
-        ...patch,
-        customAccent: patch.customAccent ? normalizeHexColor(patch.customAccent, current.preferences.customAccent) : current.preferences.customAccent,
-        notificationTime: patch.notificationTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.notificationTime) ? patch.notificationTime : current.preferences.notificationTime,
-        widget: { ...current.preferences.widget, ...(patch.widget ?? {}) },
-        featureFlags: { ...current.preferences.featureFlags, ...(patch.featureFlags ?? {}) },
-        commandCenter: { ...current.preferences.commandCenter, ...(patch.commandCenter ?? {}) },
-      },
-    }));
+      profile: profileResult.data,
+      discoveryCompleted: true,
+      preferences: { ...current.preferences, gamificationMode: parsed.data.challengeMode },
+    }, profileResult.data), "Diagnóstico salvo. O Nexus agora entende melhor você.");
+    return true;
+  }, [commit]);
+
+  const replanDay = useCallback(async (context?: { reason?: string; minutesRemaining?: number; currentEnergy?: Profile["energyLevel"]; preserveTaskIds?: string[] }) => {
+    const profile = dataRef.current.profile;
+    if (!profile) return;
+    await runGeneration(profile, "replan", context);
+  }, [runGeneration]);
+
+  const updateOnboardingDraft = useCallback((patch: OnboardingDraft) => commit((current) => ({ ...current, onboardingDraft: { ...current.onboardingDraft, ...patch } })), [commit]);
+
+  const handleTaskToggle = useCallback((taskId: string) => {
+    const completed = !dataRef.current.activePlan?.tasks.find((task) => task.id === taskId)?.completed;
+    commit((current) => toggleTaskCompletion(current, taskId), completed ? "Tarefa concluída. XP garantido." : "Tarefa reaberta e XP ajustado.");
+    if (dataRef.current.preferences.haptics) void Haptics.impactAsync(completed ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+  }, [commit]);
+
+  const handleMissionToggle = useCallback(() => {
+    const completed = !dataRef.current.activePlan?.mainMission.completed;
+    commit(toggleMainMission, completed ? "Missão principal concluída. +75 XP." : "Missão principal reaberta.");
+    if (dataRef.current.preferences.haptics) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+  }, [commit]);
+
+  const updateProfile = useCallback((patch: Partial<Profile>): boolean => {
+    const currentProfile = dataRef.current.profile;
+    if (!currentProfile) return false;
+    const parsed = profileSchema.safeParse({ ...currentProfile, ...patch, updatedAt: new Date().toISOString() });
+    if (!parsed.success) return false;
+    commit((current) => ({ ...current, profile: parsed.data }), "Perfil atualizado.");
+    return true;
+  }, [commit]);
+
+  const updatePreferences = useCallback((patch: Omit<Partial<Preferences>, "widget" | "dashboard" | "mascot"> & { widget?: Partial<Preferences["widget"]>; dashboard?: Partial<Preferences["dashboard"]>; mascot?: Partial<Preferences["mascot"]> }) => {
+    commit((current) => {
+      const notificationTime = patch.notificationTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.notificationTime) ? patch.notificationTime : current.preferences.notificationTime;
+      return {
+        ...current,
+        preferences: {
+          ...current.preferences,
+          ...patch,
+          notificationTime,
+          customAccent: patch.customAccent ? normalizeHexColor(patch.customAccent, current.preferences.customAccent) : current.preferences.customAccent,
+          dashboard: { ...current.preferences.dashboard, ...(patch.dashboard ?? {}) },
+          mascot: { ...current.preferences.mascot, ...(patch.mascot ?? {}) },
+          widget: { ...current.preferences.widget, ...(patch.widget ?? {}) },
+        },
+      };
+    });
   }, [commit]);
 
   const finishFocusSession = useCallback((session: FocusSession, markTaskComplete: boolean) => {
     commit((current) => {
-      let next: AppData = { ...current, progress: { ...current.progress, totalXp: current.progress.totalXp + session.xp, focusSessions: [...current.progress.focusSessions, session].slice(-10000) }, mascot: { ...current.mascot, mood: "celebrating" } };
+      let next: AppData = {
+        ...current,
+        progress: {
+          ...current.progress,
+          totalXp: current.progress.totalXp + session.xp,
+          focusSessions: [...current.progress.focusSessions, session].slice(-10_000),
+          attributes: { ...current.progress.attributes, foco: current.progress.attributes.foco + Math.floor(session.elapsedSeconds / 60) },
+        },
+      };
       const task = session.taskId ? next.activePlan?.tasks.find((item) => item.id === session.taskId) : undefined;
       if (markTaskComplete && task && !task.completed) next = toggleTaskCompletion(next, task.id);
       return next;
     }, `Sessão salva. +${session.xp} XP de foco.`);
   }, [commit]);
 
-  const createConversation = useCallback((title = "Nova conversa") => {
-    const id = createId("chat"); const now = new Date().toISOString();
-    commit((current) => ({ ...current, brainConversations: [{ id, title, messages: [], summary: "", archived: false, createdAt: now, updatedAt: now, tone: current.profile?.assistantTone ?? "parceiro", pinnedMemoryIds: [] }, ...current.brainConversations], activeConversationId: id }));
+  const createThread = useCallback((kind: ChatKind): string => {
+    const id = createId(`${kind}-chat`);
+    const now = new Date().toISOString();
+    const greeting = kind === "professor"
+      ? "Professor Atlas aqui. O que você quer dominar — uma habilidade específica ou uma combinação de áreas?"
+      : "Nexus Brain online. Pode falar como seu dia realmente está; vou usar seu contexto sem fingir que tudo é simples.";
+    const thread: ChatThread = { id, kind, title: kind === "professor" ? "Nova aula" : "Nova conversa", summary: "", createdAt: now, updatedAt: now, archived: false, messages: [{ id: createId("message"), role: "assistant", content: greeting, createdAt: now }] };
+    commit((current) => ({ ...current, brain: { ...current.brain, threads: [thread, ...current.brain.threads], ...(kind === "brain" ? { activeBrainThreadId: id } : { activeProfessorThreadId: id }) } }));
     return id;
   }, [commit]);
 
-  const sendBrainMessage = useCallback(async (content: string, conversationId?: string) => {
-    const clean = sanitizeText(content, 4000); if (!clean || brainGenerating) return;
-    let id = conversationId ?? dataRef.current.activeConversationId;
-    if (!id || !dataRef.current.brainConversations.some((conversation) => conversation.id === id)) id = createConversation(clean.slice(0, 45));
-    const userId = createId("message"); const assistantId = createId("message"); const now = new Date().toISOString();
-    commit((current) => ({
-      ...current,
-      activeConversationId: id,
-      brainConversations: current.brainConversations.map((conversation) => conversation.id === id ? {
-        ...conversation, title: conversation.messages.length === 0 ? clean.slice(0, 60) : conversation.title, updatedAt: now,
-        messages: [...conversation.messages, { id: userId, role: "user", content: clean, createdAt: now, status: "complete" }, { id: assistantId, role: "assistant", content: "", createdAt: now, status: "streaming" }],
-      } : conversation),
-      brainMemories: [...current.brainMemories, ...inferMemoriesFromMessage(clean, id)].slice(-2000),
-    }));
-    const controller = new AbortController(); brainController.current = controller; setBrainGenerating(true);
-    const current = dataRef.current; const conversation = current.brainConversations.find((item) => item.id === id); const context = buildBrainContext(current);
-    const payload = { message: clean, summary: conversation?.summary ?? "", recentMessages: conversation?.messages.slice(-30) ?? [], tone: conversation?.tone ?? current.profile?.assistantTone ?? "parceiro" };
-    let accumulated = "";
+  const selectThread = useCallback((kind: ChatKind, threadId: string) => commit((current) => ({ ...current, brain: { ...current.brain, ...(kind === "brain" ? { activeBrainThreadId: threadId } : { activeProfessorThreadId: threadId }) } })), [commit]);
+  const renameThread = useCallback((threadId: string, title: string) => commit((current) => ({ ...current, brain: { ...current.brain, threads: current.brain.threads.map((thread) => thread.id === threadId ? { ...thread, title: sanitizeText(title, 100) || thread.title, updatedAt: new Date().toISOString() } : thread) } })), [commit]);
+  const archiveThread = useCallback((threadId: string) => commit((current) => ({ ...current, brain: { ...current.brain, threads: current.brain.threads.map((thread) => thread.id === threadId ? { ...thread, archived: !thread.archived, updatedAt: new Date().toISOString() } : thread) } })), [commit]);
+  const deleteThread = useCallback((threadId: string) => commit((current) => ({ ...current, brain: { ...current.brain, threads: current.brain.threads.filter((thread) => thread.id !== threadId), memories: current.brain.memories.map((memory) => memory.sourceThreadId === threadId ? { ...memory, sourceThreadId: undefined } : memory), activeBrainThreadId: current.brain.activeBrainThreadId === threadId ? undefined : current.brain.activeBrainThreadId, activeProfessorThreadId: current.brain.activeProfessorThreadId === threadId ? undefined : current.brain.activeProfessorThreadId } })), [commit]);
+
+  const sendChatMessage = useCallback(async (threadId: string, content: string) => {
+    const clean = sanitizeText(content, 4000);
+    const thread = dataRef.current.brain.threads.find((item) => item.id === threadId);
+    if (!clean || !thread || assistantBusy) return;
+    const userMessage = { id: createId("message"), role: "user" as const, content: clean, createdAt: new Date().toISOString() };
+    commit((current) => ({ ...current, brain: { ...current.brain, threads: current.brain.threads.map((item) => item.id === threadId ? { ...item, title: item.messages.length <= 1 ? threadTitle(clean) : item.title, messages: [...item.messages, userMessage].slice(-1000), updatedAt: userMessage.createdAt } : item) } }));
+    const controller = new AbortController();
+    assistantController.current = controller;
+    setAssistantBusy(true);
     try {
-      await streamBrainResponse(buildAiRequest("brain", current.installationId, createId("brain"), payload, context.compact) as ReturnType<typeof buildAiRequest> & { kind: "brain" }, (delta) => {
-        accumulated += delta;
-        commit((state) => ({ ...state, brainConversations: state.brainConversations.map((chat) => chat.id === id ? { ...chat, messages: chat.messages.map((message) => message.id === assistantId ? { ...message, content: accumulated, status: "streaming" } : message) } : chat) }));
-      }, { signal: controller.signal });
-      if (!accumulated.trim()) throw new Error("EMPTY");
+      const latestThread = dataRef.current.brain.threads.find((item) => item.id === threadId);
+      const response = await askNexus({ data: dataRef.current, mode: thread.kind, message: clean, context: { conversationSummary: latestThread?.summary ?? "" } }, { signal: controller.signal, messages: latestThread?.messages });
+      const now = new Date().toISOString();
+      commit((current) => {
+        const actionRecords: AssistantAction[] | undefined = response.actions?.map((action) => ({ ...action, id: createId("action"), status: "proposed" }));
+        const assistantMessage = { id: createId("message"), role: "assistant" as const, content: sanitizeText(response.message, 6000), createdAt: now, ...(actionRecords?.length ? { actions: actionRecords } : {}) };
+        const existingMemoryKeys = new Set(current.brain.memories.map((memory) => `${memory.kind}:${memory.content.toLocaleLowerCase("pt-BR")}`));
+        const memories = (response.memories ?? []).filter((memory) => !existingMemoryKeys.has(`${memory.kind}:${memory.content.toLocaleLowerCase("pt-BR")}`)).map((memory) => ({ ...memory, id: createId("memory"), sourceThreadId: threadId, pinned: false, createdAt: now, updatedAt: now }));
+        const roadmaps = response.roadmap && !current.learning.roadmaps.some((roadmap) => roadmap.topic.toLocaleLowerCase("pt-BR") === response.roadmap!.topic.toLocaleLowerCase("pt-BR")) ? [...current.learning.roadmaps, response.roadmap] : current.learning.roadmaps;
+        return {
+          ...current,
+          brain: { ...current.brain, memories: [...current.brain.memories, ...memories].slice(-1000), threads: current.brain.threads.map((item) => item.id === threadId ? { ...item, title: response.title ? threadTitle(response.title) : item.title, summary: compactThreadSummary(item, response.message), messages: [...item.messages, assistantMessage].slice(-1000), updatedAt: now } : item) },
+          learning: { ...current.learning, professorEnabled: current.learning.professorEnabled || thread.kind === "professor", roadmaps, activeRoadmapId: current.learning.activeRoadmapId ?? response.roadmap?.id },
+        };
+      }, response.warning);
     } catch {
-      if (controller.signal.aborted) accumulated = accumulated || "Resposta cancelada.";
-      else accumulated = localBrainReply(dataRef.current, clean);
+      if (!controller.signal.aborted) showToast("Não consegui concluir esta resposta. Sua mensagem continua salva para tentar novamente.");
     } finally {
-      commit((state) => ({ ...state, brainConversations: state.brainConversations.map((chat) => {
-        if (chat.id !== id) return chat;
-        const messages = chat.messages.map((message) => message.id === assistantId ? { ...message, content: accumulated, status: controller.signal.aborted ? "cancelled" as const : "complete" as const } : message);
-        return { ...chat, messages, summary: messages.length >= 60 ? summarizeConversationLocal(messages) : chat.summary, updatedAt: new Date().toISOString() };
-      }) }));
-      brainController.current = null; setBrainGenerating(false);
+      assistantController.current = null;
+      setAssistantBusy(false);
     }
-  }, [brainGenerating, commit, createConversation]);
+  }, [assistantBusy, commit, showToast]);
 
-  const regenerateLastBrainAnswer = useCallback(async (conversationId?: string) => {
-    const id = conversationId ?? dataRef.current.activeConversationId; const conversation = dataRef.current.brainConversations.find((item) => item.id === id); if (!conversation) return;
-    const lastUser = [...conversation.messages].reverse().find((message) => message.role === "user"); if (!lastUser) return;
-    commit((current) => ({ ...current, brainConversations: current.brainConversations.map((chat) => chat.id === id ? { ...chat, messages: chat.messages.filter((message) => message.id !== [...chat.messages].reverse().find((item) => item.role === "assistant")?.id) } : chat) }));
-    await sendBrainMessage(lastUser.content, id);
-  }, [commit, sendBrainMessage]);
+  const deleteMemory = useCallback((memoryId: string) => commit((current) => ({ ...current, brain: { ...current.brain, memories: current.brain.memories.filter((memory) => memory.id !== memoryId) } }), "Memória removida."), [commit]);
+  const toggleMemoryPinned = useCallback((memoryId: string) => commit((current) => ({ ...current, brain: { ...current.brain, memories: current.brain.memories.map((memory) => memory.id === memoryId ? { ...memory, pinned: !memory.pinned, updatedAt: new Date().toISOString() } : memory) } })), [commit]);
 
-  const parseQuickCapture = useCallback(async (text: string): Promise<QuickCaptureDraft> => {
-    const local = parseQuickCaptureLocal(text); const current = dataRef.current;
+  const applyAssistantAction = useCallback(async (threadId: string, actionId: string, accept: boolean) => {
+    let selected: AssistantAction | undefined;
+    commit((current) => ({ ...current, brain: { ...current.brain, threads: current.brain.threads.map((thread) => thread.id === threadId ? { ...thread, messages: thread.messages.map((message) => ({ ...message, actions: message.actions?.map((action) => { if (action.id !== actionId) return action; selected = action; return { ...action, status: accept ? "accepted" : "rejected" }; }) })) } : thread) } }));
+    if (!accept || !selected) return;
+    if (selected.type === "replan") return replanDay({ reason: selected.description });
+    if (selected.type === "create_task") {
+      const payload = selected.payload;
+      const category = typeof payload.category === "string" && ["desenvolvimento", "estudos", "dinheiro", "saude", "organizacao", "pessoal"].includes(payload.category) ? payload.category as Category : "pessoal";
+      const priority = payload.priority === "alta" || payload.priority === "baixa" ? payload.priority : "media";
+      commit((current) => addTask(current, { title: typeof payload.title === "string" ? payload.title : selected!.title, category, priority, estimatedMinutes: typeof payload.estimatedMinutes === "number" ? payload.estimatedMinutes : 25, recurring: false }), "Tarefa aprovada e adicionada.");
+    }
+    if (selected.type === "create_roadmap") await createRoadmap(selected.title);
+    if (selected.type === "update_goal" && typeof selected.payload.mainGoal === "string") updateProfile({ mainGoal: selected.payload.mainGoal });
+    if (selected.type === "start_operation") createOperation({ title: selected.title, objective: selected.description, deadline: typeof selected.payload.deadline === "string" ? selected.payload.deadline : localDateKey(new Date(Date.now() + 14 * 86_400_000), dataRef.current.profile?.timezone), phaseTitles: ["Fundação", "Execução", "Entrega final"] });
+  }, [commit, replanDay, updateProfile]);
+
+  const createRoadmap = useCallback(async (topic: string, intake?: ProfessorIntake) => {
+    const clean = sanitizeText(topic, 160);
+    if (!clean || !dataRef.current.profile || assistantBusy) return;
+    setAssistantBusy(true);
+    const controller = new AbortController(); assistantController.current = controller;
     try {
-      const result = await requestNexusAi<Partial<QuickCaptureDraft>>(buildAiRequest("quick_capture", current.installationId, createId("capture-ai"), { text, date: localDateKey(new Date(), current.profile?.timezone) }, buildBrainContext(current).compact), { timeoutMs: 18000 });
-      return { ...local, ...result, id: local.id, rawText: text, category: result.category ?? local.category, priority: result.priority ?? local.priority, xp: PRIORITY_XP[result.priority ?? local.priority], createdAt: local.createdAt };
-    } catch { return local; }
-  }, []);
+      const response = await askNexus({
+        data: dataRef.current,
+        mode: "roadmap",
+        message: intake
+          ? `Crie meu roadmap de ${clean} usando integralmente o diagnóstico específico enviado.`
+          : clean,
+        ...(intake ? { context: { professorIntake: intake } } : {}),
+      }, { signal: controller.signal });
+      const generated = response.roadmap ?? createStarterRoadmap(clean, dataRef.current.profile, intake);
+      const roadmap: LearningRoadmap = intake ? {
+        ...generated,
+        topic: clean,
+        intake,
+        currentLevel: intake.knowledgeLevel === "zero" || intake.knowledgeLevel === "basico" ? "iniciante" : intake.knowledgeLevel,
+        weeklyMinutes: intake.weeklyMinutes,
+      } : generated;
+      commit((current) => ({
+        ...current,
+        preferences: intake ? {
+          ...current.preferences,
+          widget: {
+            ...current.preferences.widget,
+            showProfessor: intake.showProfessorInWidget,
+            showLearning: intake.showLearningInWidget,
+          },
+        } : current.preferences,
+        learning: {
+          ...current.learning,
+          professorEnabled: true,
+          roadmaps: [...current.learning.roadmaps.filter((item) => item.topic.toLocaleLowerCase("pt-BR") !== roadmap.topic.toLocaleLowerCase("pt-BR")), roadmap],
+          pendingTopics: current.learning.pendingTopics.filter((item) => item.toLocaleLowerCase("pt-BR") !== clean.toLocaleLowerCase("pt-BR")),
+          activeRoadmapId: roadmap.id,
+        },
+      }), "Roadmap criado pelo Professor Atlas.");
+    } finally { assistantController.current = null; setAssistantBusy(false); }
+  }, [assistantBusy, commit]);
+
+  const toggleRoadmapLesson = useCallback((roadmapId: string, lessonId: string) => commit((current) => {
+    let completedNow = false;
+    const roadmaps: LearningRoadmap[] = current.learning.roadmaps.map((roadmap) => {
+      if (roadmap.id !== roadmapId) return roadmap;
+      const phases = roadmap.phases.map((phase) => ({ ...phase, lessons: phase.lessons.map((lesson) => {
+        if (lesson.id !== lessonId) return lesson;
+        completedNow = !lesson.completed;
+        return { ...lesson, completed: completedNow, ...(completedNow ? { completedAt: new Date().toISOString() } : { completedAt: undefined }) };
+      }) }));
+      const allDone = phases.every((phase) => phase.lessons.every((lesson) => lesson.completed));
+      return { ...roadmap, phases, status: allDone ? "completed" : "active", updatedAt: new Date().toISOString() };
+    });
+    return { ...current, learning: { ...current.learning, roadmaps }, progress: { ...current.progress, totalXp: Math.max(0, current.progress.totalXp + (completedNow ? 20 : -20)), attributes: { ...current.progress.attributes, disciplina: Math.max(0, current.progress.attributes.disciplina + (completedNow ? 1 : -1)) } } };
+  }, "Roadmap atualizado."), [commit]);
+  const setActiveRoadmap = useCallback((roadmapId: string) => commit((current) => ({ ...current, learning: { ...current.learning, activeRoadmapId: roadmapId } })), [commit]);
+
+  const quickCapture = useCallback(async (text: string): Promise<CaptureResult | null> => {
+    if (assistantBusy) return null;
+    setAssistantBusy(true);
+    const controller = new AbortController(); assistantController.current = controller;
+    try { return (await askNexus({ data: dataRef.current, mode: "capture", message: text }, { signal: controller.signal })).capture ?? null; }
+    finally { assistantController.current = null; setAssistantBusy(false); }
+  }, [assistantBusy]);
+
+  const saveCapture = useCallback((capture: CaptureResult) => {
+    const today = localDateKey(new Date(), dataRef.current.profile?.timezone);
+    if (capture.scheduledDate && capture.scheduledDate !== today) {
+      commit((current) => ({ ...current, weeklyPlan: [...current.weeklyPlan, { id: createId("week-task"), date: capture.scheduledDate!, title: capture.title, category: capture.category, estimatedMinutes: capture.estimatedMinutes, priority: capture.priority, completed: false }].slice(-1000) }), "Captura salva no planejamento semanal.");
+      return;
+    }
+    commit((current) => addTask(current, capture), "Captura adicionada ao plano de hoje.");
+  }, [commit]);
 
   const generateWeeklyReview = useCallback(async (): Promise<WeeklyReview> => {
-    const base = createWeeklyReviewLocal(dataRef.current);
+    if (assistantBusy) return dataRef.current.weeklyReviews.at(-1) ?? createLocalWeeklyReview(dataRef.current);
+    setAssistantBusy(true);
+    const controller = new AbortController(); assistantController.current = controller;
     try {
-      const current = dataRef.current;
-      const result = await requestNexusAi<Partial<WeeklyReview>>(buildAiRequest("weekly_review", current.installationId, createId("review-ai"), base, buildBrainContext(current).compact), { timeoutMs: 30000 });
-      const review = { ...base, ...result, id: base.id, source: "ai" as const, createdAt: base.createdAt };
-      commit((state) => ({ ...state, weeklyReviews: [...state.weeklyReviews.filter((item) => item.weekStart !== review.weekStart), review].slice(-520) }), "Revisão semanal atualizada."); return review;
-    } catch {
-      commit((state) => ({ ...state, weeklyReviews: [...state.weeklyReviews.filter((item) => item.weekStart !== base.weekStart), base].slice(-520) }), "Revisão criada no modo local."); return base;
-    }
+      const local = createLocalWeeklyReview(dataRef.current);
+      const response = await askNexus({ data: dataRef.current, mode: "weekly_review", message: "Analise minha última semana e prepare a próxima.", context: { weekStart: local.weekStart, weekEnd: local.weekEnd, completionPercentage: local.completionPercentage, xpEarned: local.xpEarned, focusMinutes: local.focusMinutes } }, { signal: controller.signal });
+      const review = response.weeklyReview ?? local;
+      commit((current) => ({ ...current, weeklyReviews: [...current.weeklyReviews.filter((item) => item.weekStart !== review.weekStart), review].slice(-520) }), "Revisão semanal pronta.");
+      return review;
+    } finally { assistantController.current = null; setAssistantBusy(false); }
+  }, [assistantBusy, commit]);
+
+  const createOperation = useCallback((input: Pick<Operation, "title" | "objective" | "deadline"> & { phaseTitles: string[] }) => {
+    const now = new Date().toISOString();
+    const operation: Operation = { id: createId("operation"), title: sanitizeText(input.title, 160), objective: sanitizeText(input.objective, 800), deadline: input.deadline, status: "active", phases: input.phaseTitles.slice(0, 20).map((title) => ({ id: createId("op-phase"), title: sanitizeText(title, 160), completed: false, milestone: `Concluir: ${sanitizeText(title, 160)}` })), specialXp: 250, createdAt: now };
+    if (!operation.title || !operation.phases.length) return;
+    commit((current) => ({ ...current, operations: [...current.operations, operation].slice(-100) }), "Operação iniciada.");
   }, [commit]);
 
-  const configureProfessor = useCallback(async (mode: ProfessorMode, learningGoal?: string) => {
-    const current = dataRef.current; const goal = sanitizeText(learningGoal, 500);
-    if (mode === "nao_agora") { commit((state) => ({ ...state, professor: { ...state.professor, enabled: false, mode, learningGoal: undefined, roadmap: [], updatedAt: new Date().toISOString() } }), "Professor disponível quando você quiser."); return; }
-    const selectedGoal = goal || (mode === "variedade" ? "Evoluir em várias habilidades prioritárias" : current.profile?.mainGoal ?? "Nova habilidade");
-    let roadmap = buildProfessorRoadmapLocal(selectedGoal, current.profile?.skillLevel ?? "iniciante", current.profile?.preferredSessionMinutes ?? 50); let targetDescription = `Dominar ${selectedGoal} por etapas, com prática, projetos e revisões.`;
-    try {
-      const ai = await requestNexusAi<{ targetDescription?: string; roadmap?: Array<Partial<(typeof roadmap)[number]>> }>(buildAiRequest("professor", current.installationId, createId("professor-ai"), { goal: selectedGoal, mode, profile: current.profile }, buildBrainContext(current).compact), { timeoutMs: 35000 });
-      if (Array.isArray(ai.roadmap) && ai.roadmap.length) roadmap = ai.roadmap.slice(0, 20).map((step, index) => ({ ...roadmap[Math.min(index, roadmap.length - 1)]!, ...step, id: createId("roadmap"), order: index, status: index === 0 ? "disponivel" : "bloqueado", masteryScore: 0 }));
-      targetDescription = sanitizeText(ai.targetDescription, 1000) || targetDescription;
-    } catch { /* deterministic roadmap remains */ }
-    const now = new Date().toISOString();
-    commit((state) => ({ ...state, professor: { ...state.professor, enabled: true, mode, learningGoal: selectedGoal, currentLevel: state.profile?.skillLevel ?? "iniciante", targetDescription, roadmap, currentStepId: roadmap[0]?.id, masteryScore: 0, createdAt: state.professor.createdAt ?? now, updatedAt: now }, brainMemories: [...state.brainMemories, { id: createId("memory"), kind: "learning" as const, title: "Objetivo do Professor", content: selectedGoal, createdAt: now, updatedAt: now, enabled: true, explicit: true }].slice(-2000) }), "Professor Orbit preparou sua trilha.");
+  const toggleOperationPhase = useCallback((operationId: string, phaseId: string) => commit((current) => {
+    let xpDelta = 0;
+    const operations = current.operations.map((operation) => {
+      if (operation.id !== operationId) return operation;
+      const wasComplete = operation.status === "completed";
+      const phases = operation.phases.map((phase) => phase.id === phaseId ? { ...phase, completed: !phase.completed } : phase);
+      const isComplete = phases.every((phase) => phase.completed);
+      if (!wasComplete && isComplete) xpDelta = operation.specialXp;
+      if (wasComplete && !isComplete) xpDelta = -operation.specialXp;
+      return { ...operation, phases, status: isComplete ? "completed" as const : "active" as const, ...(isComplete ? { completedAt: new Date().toISOString() } : { completedAt: undefined }) };
+    });
+    return { ...current, operations, progress: { ...current.progress, totalXp: Math.max(0, current.progress.totalXp + xpDelta) } };
+  }, "Operação atualizada."), [commit]);
+
+  const createHabit = useCallback((input: Pick<Habit, "title" | "category" | "activeDays" | "targetPerWeek"> & { reminderTime?: string }) => {
+    const habit: Habit = { id: createId("habit"), title: sanitizeText(input.title, 160), category: input.category, activeDays: input.activeDays, targetPerWeek: input.targetPerWeek, ...(input.reminderTime ? { reminderTime: input.reminderTime } : {}), currentStreak: 0, bestStreak: 0, completedDates: [], createdAt: new Date().toISOString() };
+    if (!habit.title || !habit.activeDays.length) return;
+    commit((current) => ({ ...current, habits: [...current.habits, habit].slice(-200) }), "Hábito inteligente criado.");
   }, [commit]);
+
+  const toggleHabitToday = useCallback((habitId: string) => commit((current) => {
+    const today = localDateKey(new Date(), current.profile?.timezone);
+    let delta = 0;
+    const habits = current.habits.map((habit) => {
+      if (habit.id !== habitId) return habit;
+      const completed = habit.completedDates.includes(today);
+      delta = completed ? -10 : 10;
+      const dates = completed ? habit.completedDates.filter((date) => date !== today) : [...habit.completedDates, today];
+      const streak = completed ? Math.max(0, habit.currentStreak - 1) : habit.currentStreak + 1;
+      return { ...habit, completedDates: dates.slice(-3660), currentStreak: streak, bestStreak: Math.max(habit.bestStreak, streak) };
+    });
+    return { ...current, habits, progress: { ...current.progress, totalXp: Math.max(0, current.progress.totalXp + delta), attributes: { ...current.progress.attributes, consistencia: Math.max(0, current.progress.attributes.consistencia + Math.sign(delta)) } } };
+  }, "Hábito atualizado."), [commit]);
+
+  const addWeeklyPlanItem = useCallback((input: Omit<WeeklyPlanItem, "id" | "completed">) => commit((current) => ({ ...current, weeklyPlan: [...current.weeklyPlan, { ...input, id: createId("week-task"), title: sanitizeText(input.title, 160), completed: false }].slice(-1000) }), "Item adicionado à semana."), [commit]);
+  const moveWeeklyPlanItem = useCallback((itemId: string, date: string) => commit((current) => ({ ...current, weeklyPlan: current.weeklyPlan.map((item) => item.id === itemId ? { ...item, date } : item) }), "Tarefa movida."), [commit]);
+
+  const resetToday = useCallback(() => {
+    const profile = dataRef.current.profile;
+    if (!profile) return;
+    const date = localDateKey(new Date(), profile.timezone);
+    commit((current) => ({ ...current, history: current.activePlan ? [...current.history, archivePlan(current, current.activePlan)].slice(-3660) : current.history, activePlan: generateLocalPlan({ profile, date, requestId: createId("reset"), clientId: current.installationId }, "Plano de hoje reiniciado localmente."), lastGeneratedDate: date }), "Plano de hoje reiniciado.");
+  }, [commit]);
+
+  const resetAll = useCallback(async () => {
+    generationController.current?.abort(); assistantController.current?.abort();
+    await nexusRepository.clearAll();
+    const next = cloneDefaultData(); dataRef.current = next; setData(next); setToast(null); await updateAndroidWidget(next);
+  }, []);
+  const clearTemporary = useCallback(async () => { await nexusRepository.clearTemporary(); showToast("Somente os dados temporários foram limpos."); }, [showToast]);
+  const importBackup = useCallback(async (json: string) => { const imported = nexusRepository.importJson(json); dataRef.current = imported; setData(imported); await nexusRepository.save(imported); await updateAndroidWidget(imported); showToast("Backup importado com sucesso."); }, [showToast]);
 
   const value = useMemo<NexusContextValue>(() => ({
-    data, colors: getColors(data.preferences), ready, planGenerating, brainGenerating, loadingStage: LOADING_STAGES[loadingStageIndex] ?? LOADING_STAGES[0], toast,
-    updateOnboardingDraft: (patch) => commit((current) => ({ ...current, onboardingDraft: { ...current.onboardingDraft, ...patch } })),
-    completeOnboarding,
-    cancelPlanGeneration: () => generationController.current?.abort(),
-    replanDay,
-    toggleTask: (taskId) => { const completed = !dataRef.current.activePlan?.tasks.find((task) => task.id === taskId)?.completed; commit((current) => toggleTaskCompletion(current, taskId), completed ? "Tarefa concluída. XP garantido." : "Tarefa reaberta e XP ajustado."); if (data.preferences.haptics) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined); },
-    toggleMission: () => commit(toggleMainMission, "Missão atualizada."),
+    data, colors: getColors(data.preferences), ready, planGenerating, assistantBusy, loadingStage: LOADING_STAGES[loadingStageIndex] ?? LOADING_STAGES[0], toast,
+    updateOnboardingDraft, completeOnboarding, completeDiscovery,
+    cancelPlanGeneration: () => generationController.current?.abort(), cancelAssistant: () => assistantController.current?.abort(), replanDay,
+    toggleTask: handleTaskToggle, toggleMission: handleMissionToggle,
     addTask: (input) => commit((current) => addTask(current, input), "Tarefa adicionada."),
     updateTask: (taskId, patch) => commit((current) => updateTask(current, taskId, patch), "Tarefa atualizada."),
     deleteTask: (taskId) => commit((current) => deleteTask(current, taskId), "Tarefa removida."),
     postponeTask: (taskId) => commit((current) => postponeTask(current, taskId), "Tarefa movida para o próximo planejamento."),
-    scheduleTask: (taskId, date) => commit((current) => {
-      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : current.activePlan?.date;
-      if (!validDate) return current;
-      const updateList = (tasks: Task[]) => tasks.map((task) => task.id === taskId ? { ...task, scheduledDate: validDate } : task);
-      return { ...current, activePlan: current.activePlan ? { ...current.activePlan, tasks: updateList(current.activePlan.tasks) } : current.activePlan, recurringTasks: updateList(current.recurringTasks) };
-    }, "Tarefa movida com segurança."),
-    updateProfile: (patch) => { const profile = dataRef.current.profile; if (!profile) return false; const parsed = profileSchema.safeParse({ ...profile, ...patch, updatedAt: new Date().toISOString() }); if (!parsed.success) return false; commit((current) => ({ ...current, profile: parsed.data }), "Perfil atualizado."); return true; },
-    updatePreferences,
-    updateCommandCenter: (patch) => updatePreferences({ commandCenter: patch }),
-    toggleFeature: (key, enabled) => updatePreferences({ featureFlags: { [key]: enabled } }),
-    upsertWidgetInstance: (instance) => updatePreferences({ widget: { instances: [...dataRef.current.preferences.widget.instances.filter((item) => item.id !== instance.id), instance].slice(-50) } }),
-    deleteWidgetInstance: (id) => updatePreferences({ widget: { instances: dataRef.current.preferences.widget.instances.filter((item) => item.id !== id) } }),
-    selectMascot: (id) => commit((current) => current.mascot.unlockedMascotIds.includes(id) ? { ...current, mascot: { ...current.mascot, activeMascotId: id } } : current, "Mascote selecionado."),
-    finishFocusSession,
-    startFocus: (input) => { const now = new Date().toISOString(); commit((current) => ({ ...current, activeFocus: { sessionId: createId("focus"), taskId: input.taskId, taskTitle: input.taskTitle, category: input.category, mode: input.mode, intention: sanitizeText(input.intention, 500), measurableGoal: sanitizeText(input.measurableGoal, 500), durationSeconds: input.durationMinutes * 60, remainingSeconds: input.durationMinutes * 60, totalFocusSeconds: 0, pausedSeconds: 0, interruptions: 0, status: "running", startedAt: now, resumedAt: now }, mascot: { ...current.mascot, mood: "focused" } }), "Sessão de foco iniciada." ); },
-    pauseFocus: () => commit((current) => { const next = snapshotFocus(current); return next.activeFocus ? { ...next, activeFocus: { ...next.activeFocus, status: "paused", pausedAt: new Date().toISOString(), interruptions: next.activeFocus.interruptions + 1 } } : next; }),
-    resumeFocus: () => commit((current) => {
-      if (!current.activeFocus) return current;
-      const now = new Date(); const pausedAt = current.activeFocus.pausedAt ? Date.parse(current.activeFocus.pausedAt) : NaN;
-      const pausedDelta = Number.isFinite(pausedAt) ? Math.max(0, Math.floor((now.getTime() - pausedAt) / 1000)) : 0;
-      return { ...current, activeFocus: { ...current.activeFocus, status: "running", resumedAt: now.toISOString(), pausedAt: undefined, pausedSeconds: current.activeFocus.pausedSeconds + pausedDelta } };
-    }),
-    cancelFocus: () => commit((current) => ({ ...snapshotFocus(current), activeFocus: undefined, mascot: { ...current.mascot, mood: "idle" } }), "Sessão cancelada sem apagar o histórico anterior."),
-    completeActiveFocus: (markTaskComplete, reflection) => { const current = snapshotFocus(dataRef.current); const active = current.activeFocus; if (!active) return; replace({ ...current, activeFocus: undefined, mascot: { ...current.mascot, mood: "celebrating" } }); finishFocusSession({ id: active.sessionId, taskId: active.taskId, taskTitle: active.taskTitle, category: active.category, mode: active.mode, intention: active.intention, measurableGoal: active.measurableGoal, plannedMinutes: Math.ceil(active.durationSeconds / 60), elapsedSeconds: active.totalFocusSeconds, totalFocusSeconds: active.totalFocusSeconds, pausedSeconds: active.pausedSeconds, interruptions: active.interruptions, xp: Math.max(5, Math.floor(active.totalFocusSeconds / 300) * 5), status: "completed", startedAt: active.startedAt, completedAt: new Date().toISOString(), recovered: Boolean(active.resumedAt && active.resumedAt !== active.startedAt), reflection: sanitizeText(reflection, 1000) }, markTaskComplete); },
-    createConversation,
-    selectConversation: (id) => commit((current) => ({ ...current, activeConversationId: id })),
-    renameConversation: (id, title) => commit((current) => ({ ...current, brainConversations: current.brainConversations.map((chat) => chat.id === id ? { ...chat, title: sanitizeText(title, 120) || chat.title, updatedAt: new Date().toISOString() } : chat) })),
-    archiveConversation: (id, archived = true) => commit((current) => ({ ...current, brainConversations: current.brainConversations.map((chat) => chat.id === id ? { ...chat, archived, updatedAt: new Date().toISOString() } : chat), activeConversationId: current.activeConversationId === id && archived ? undefined : current.activeConversationId })),
-    deleteConversation: (id) => commit((current) => ({ ...current, brainConversations: current.brainConversations.filter((chat) => chat.id !== id), activeConversationId: current.activeConversationId === id ? undefined : current.activeConversationId })),
-    sendBrainMessage,
-    regenerateLastBrainAnswer,
-    cancelBrain: () => brainController.current?.abort(),
-    upsertMemory: (memory) => commit((current) => ({ ...current, brainMemories: [...current.brainMemories.filter((item) => item.id !== memory.id), { ...memory, updatedAt: new Date().toISOString() }].slice(-2000) })),
-    deleteMemory: (id) => commit((current) => ({ ...current, brainMemories: current.brainMemories.filter((memory) => memory.id !== id) })),
-    proposeReplan: async (options) => { const proposal = buildReplanProposalLocal(dataRef.current, options); if (!proposal) return null; commit((current) => ({ ...current, pendingReplan: proposal })); return proposal; },
-    confirmReplan: (decisions) => { const proposal = dataRef.current.pendingReplan; if (!proposal) return; void nexusRepository.createCheckpoint("Antes de confirmar replanejamento", dataRef.current); commit((current) => applyReplanLogic(current, proposal, decisions), "Plano reorganizado sem apagar XP ou tarefas concluídas."); },
-    cancelReplan: () => commit((current) => ({ ...current, pendingReplan: current.pendingReplan ? { ...current.pendingReplan, status: "cancelled" } : undefined })),
-    parseQuickCapture,
-    saveQuickCapture: (draft) => commit((current) => { const task = captureDraftToTask(draft); if (!current.activePlan || (draft.scheduledDate && draft.scheduledDate !== current.activePlan.date)) return { ...current, recurringTasks: [...current.recurringTasks, task], quickCaptureDrafts: current.quickCaptureDrafts.filter((item) => item.id !== draft.id) }; const tasks = [...current.activePlan.tasks, task].slice(0, 20); return { ...current, activePlan: { ...current.activePlan, tasks, totalEstimatedMinutes: current.activePlan.mainMission.estimatedMinutes + tasks.reduce((sum, item) => sum + item.estimatedMinutes, 0) }, quickCaptureDrafts: current.quickCaptureDrafts.filter((item) => item.id !== draft.id) }; }, "Captura transformada em tarefa."),
-    deleteQuickCaptureDraft: (id) => commit((current) => ({ ...current, quickCaptureDrafts: current.quickCaptureDrafts.filter((item) => item.id !== id) })),
-    generateWeeklyReview,
-    configureProfessor,
-    completeProfessorStep: (stepId, masteryScore) => commit((current) => { const roadmap = current.professor.roadmap.map((step, index, all) => step.id === stepId ? { ...step, status: "concluido" as const, masteryScore: Math.max(0, Math.min(100, masteryScore)) } : index > 0 && all[index - 1]?.id === stepId ? { ...step, status: "disponivel" as const } : step); const average = roadmap.length ? roadmap.reduce((sum, step) => sum + step.masteryScore, 0) / roadmap.length : 0; return { ...current, professor: { ...current.professor, roadmap, masteryScore: Math.round(average), currentStepId: roadmap.find((step) => step.status === "disponivel" || step.status === "em_progresso")?.id, updatedAt: new Date().toISOString() } }; }, "Etapa registrada. O roadmap foi adaptado."),
-    upsertHabit: (habit) => commit((current) => ({ ...current, habits: [...current.habits.filter((item) => item.id !== habit.id), habit].slice(-500) })),
-    deleteHabit: (id) => commit((current) => ({ ...current, habits: current.habits.filter((habit) => habit.id !== id) })),
-    toggleHabitToday: (id) => commit((current) => {
-      const today = localDateKey(new Date(), current.profile?.timezone);
-      return { ...current, habits: current.habits.map((habit) => {
-        if (habit.id !== id) return habit;
-        const existing = habit.history.find((entry) => entry.date === today);
-        const completed = !existing?.completed;
-        const history = [...habit.history.filter((entry) => entry.date !== today), { date: today, completed }].slice(-730);
-        return { ...habit, history, currentWeekCount: Math.max(0, habit.currentWeekCount + (completed ? 1 : existing?.completed ? -1 : 0)), streak: Math.max(0, habit.streak + (completed ? 1 : existing?.completed ? -1 : 0)), bestStreak: Math.max(habit.bestStreak, completed ? habit.streak + 1 : habit.bestStreak) };
-      }) };
-    }, "Hábito atualizado."),
-    upsertOperation: (operation) => commit((current) => ({ ...current, operations: [...current.operations.filter((item) => item.id !== operation.id), operation].slice(-500) })),
-    deleteOperation: (id) => commit((current) => ({ ...current, operations: current.operations.filter((operation) => operation.id !== id) })),
-    resetToday: () => { const profile = dataRef.current.profile; if (!profile) return; const date = localDateKey(new Date(), profile.timezone); commit((current) => ({ ...current, history: current.activePlan ? [...current.history, archivePlan(current, current.activePlan)].slice(-3660) : current.history, activePlan: generateLocalPlan({ profile, date, requestId: createId("reset"), clientId: current.installationId }, "Plano de hoje reiniciado localmente."), lastGeneratedDate: date }), "Plano de hoje reiniciado."); },
-    resetAll: async () => { generationController.current?.abort(); brainController.current?.abort(); await nexusRepository.clearAll(); const next = cloneDefaultData(); dataRef.current = next; setData(next); setToast(null); await updateAndroidWidget(next); },
-    clearTemporary: async () => { await nexusRepository.clearTemporary(); showToast("Somente os dados temporários foram limpos."); },
-    importBackup: async (json) => { const imported = nexusRepository.importJson(json); replace(imported, "Backup importado com sucesso."); },
-    exportBackup: () => nexusRepository.exportJson(data),
-    createCheckpoint: async (label) => { await nexusRepository.createCheckpoint(label, dataRef.current); showToast("Checkpoint seguro criado."); },
-    rollbackMigration: async () => { const restored = await nexusRepository.rollbackMigration(); if (!restored) return false; replace(restored, "Backup anterior restaurado com segurança."); return true; },
-    dismissToast: () => setToast(null),
-    dismissWarnings: () => commit((current) => ({ ...current, corruptionWarnings: [] })),
-  }), [brainGenerating, commit, completeOnboarding, configureProfessor, createConversation, data, finishFocusSession, generateWeeklyReview, loadingStageIndex, parseQuickCapture, planGenerating, ready, regenerateLastBrainAnswer, replace, replanDay, sendBrainMessage, showToast, toast, updatePreferences]);
+    updateProfile, updatePreferences, finishFocusSession,
+    createThread, selectThread, renameThread, archiveThread, deleteThread, sendChatMessage, deleteMemory, toggleMemoryPinned, applyAssistantAction,
+    createRoadmap, toggleRoadmapLesson, setActiveRoadmap, quickCapture, saveCapture, generateWeeklyReview,
+    createOperation, toggleOperationPhase, createHabit, toggleHabitToday, addWeeklyPlanItem, moveWeeklyPlanItem,
+    resetToday, resetAll, clearTemporary, importBackup, exportBackup: () => nexusRepository.exportJson(data),
+    dismissToast: () => setToast(null), dismissWarnings: () => commit((current) => ({ ...current, corruptionWarnings: [] })),
+  }), [
+    addWeeklyPlanItem, applyAssistantAction, archiveThread, assistantBusy, clearTemporary, commit, completeDiscovery, completeOnboarding, createHabit, createOperation,
+    createRoadmap, createThread, data, deleteMemory, deleteThread, finishFocusSession, generateWeeklyReview, handleMissionToggle, handleTaskToggle, importBackup,
+    loadingStageIndex, moveWeeklyPlanItem, planGenerating, quickCapture, ready, renameThread, replanDay, resetAll, resetToday, saveCapture, selectThread,
+    sendChatMessage, setActiveRoadmap, toast, toggleHabitToday, toggleMemoryPinned, toggleOperationPhase, toggleRoadmapLesson, updateOnboardingDraft, updatePreferences, updateProfile,
+  ]);
 
   return <NexusContext.Provider value={value}>{children}</NexusContext.Provider>;
 }
 
 export function useNexus(): NexusContextValue {
-  const context = useContext(NexusContext); if (!context) throw new Error("useNexus deve ser usado dentro de NexusProvider"); return context;
+  const context = useContext(NexusContext);
+  if (!context) throw new Error("useNexus deve ser usado dentro de NexusProvider");
+  return context;
 }

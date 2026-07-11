@@ -17,13 +17,14 @@
     "doctor": "expo-doctor",
     "security:secrets": "node scripts/scan-secrets.mjs",
     "release:check": "node scripts/release-check.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run security:secrets",
-    "verify:release": "npm run verify && npm run export:web && npm run release:check"
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run security:secrets"
   },
   "dependencies": {
     "@openrouter/sdk": "^0.13.39",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~57.0.4",
+    "expo-asset": "~57.0.0",
+    "expo-audio": "~57.0.0",
     "expo-constants": "~57.0.3",
     "expo-crypto": "~57.0.0",
     "expo-device": "~57.0.0",
@@ -59,7 +60,15 @@
     "typescript": "~6.0.3",
     "vitest": "^4.1.10"
   },
-  "engines": { "node": ">=20" },
-  "expo": { "autolinking": { "nativeModulesDir": "./modules" } },
-  "overrides": { "uuid": "11.1.1" }
+  "engines": {
+    "node": ">=20 <23"
+  },
+  "expo": {
+    "autolinking": {
+      "nativeModulesDir": "./modules"
+    }
+  },
+  "overrides": {
+    "uuid": "11.1.1"
+  }
 }

@@ -1,8 +1,12 @@
-# Publicação completa
+# Publicação completa do Nexus AI v2
 
 Este é o caminho recomendado para alguém trabalhando pelo celular e Replit.
 
-## 0. Colocar a entrega no Replit
+## 0. Fonte e checkpoint
+
+O repositório oficial usado nesta instalação é `Guuh-dev/Nexus-AI-v1`. Antes de atualizar, confirme que o checkpoint `nexus-v1-stable-before-professor` continua disponível. Ele permite voltar à versão estável anterior sem apagar dados do celular.
+
+## 1. Instalar o projeto
 
 1. Baixe `Nexus-AI.zip` no celular.
 2. Crie um App Node.js vazio no Replit.
@@ -18,7 +22,7 @@ npm run web
 5. Se o Replit perguntar se deve substituir `.replit`, confirme.
 6. Quando a tela do Nexus abrir, pare o preview e continue a configuração abaixo.
 
-## 1. Criar o GitHub
+## 2. GitHub
 
 1. No GitHub, crie um repositório público chamado `nexus-ai`.
 2. Não marque README, `.gitignore` ou licença; o projeto já possui os três.
@@ -42,24 +46,25 @@ git config user.email "SEU_EMAIL_NOREPLY_DO_GITHUB"
 
 Confira no GitHub se `.env`, chaves, `credentials.json`, `android/` e `ios/` não foram enviados.
 
-## 2. Configurar a OpenRouter no Replit
+## 3. Configurar a OpenRouter no Render
 
-1. Abra **Tools → Secrets**.
+1. Abra o serviço `nexus-ai-v1` no Render e entre em **Environment**.
 2. Nome: `OPENROUTER_API_KEY`.
 3. Valor: sua chave.
 4. Nunca use prefixo `EXPO_PUBLIC_`.
-5. Reinicie o preview.
+5. Salve e faça um novo deploy.
+6. Abra `https://nexus-ai-v1.onrender.com/api/status` e confirme `"configured":true`.
 
-O app usa primeiro DeepSeek V4 Flash gratuito, depois o roteador gratuito e finalmente o plano local.
+O app usa primeiro o roteador gratuito do OpenRouter e depois o plano local. Para permitir contingência paga conscientemente, adicione `OPENROUTER_ALLOW_PAID_FALLBACK=true` somente no ambiente do Render; por padrão, o Nexus não gasta créditos.
 
-## 3. Publicar a web no Replit
+## 4. Publicar a web no Render
 
 A configuração de deployment já contém:
 
 - Build: `npm ci && npm run export:web`
 - Run: `npx expo serve --port 8080`
 
-Crie um Deployment, mantenha o Secret no ambiente de produção e copie a URL HTTPS final. Essa URL servirá web e `/api/*` na mesma origem.
+No serviço conectado ao GitHub, use Node.js 20 ou 22 e mantenha o Secret no ambiente de produção. A URL HTTPS final serve a interface web e `/api/*` na mesma origem. Instâncias gratuitas podem dormir; o app faz uma chamada segura de aquecimento ao iniciar e usa fallback local se o serviço ainda estiver acordando.
 
 Também é possível usar EAS Hosting:
 
@@ -72,7 +77,7 @@ npx eas-cli@latest deploy
 
 Adicione `OPENROUTER_API_KEY` como variável sensível do ambiente do host, não do build cliente.
 
-## 4. Criar conta e projeto Expo
+## 5. Conta e projeto Expo
 
 1. Crie uma conta gratuita em `expo.dev`.
 2. No Shell: `npx eas-cli@latest login`.
@@ -80,19 +85,19 @@ Adicione `OPENROUTER_API_KEY` como variável sensível do ambiente do host, não
 4. O comando adicionará o `projectId` correto ao `app.json`.
 5. Não compartilhe sua senha ou código 2FA.
 
-## 5. Ligar o APK ao backend
+## 6. Ligar o APK ao backend
 
 O navegador usa `/api` na mesma origem. O APK precisa conhecer a URL pública.
 
-Antes do build, configure no ambiente EAS:
+O `eas.json` desta versão já aponta os perfis development, preview e production para:
 
 ```text
-EXPO_PUBLIC_API_URL=https://SEU-DOMINIO-HTTPS
+EXPO_PUBLIC_API_URL=https://nexus-ai-v1.onrender.com
 ```
 
 Essa variável não é segredo; ela contém apenas o endereço do servidor. Nunca coloque a chave nela.
 
-## 6. Gerar APK pessoal
+## 7. Gerar APK pessoal
 
 ```bash
 npx eas-cli@latest build --platform android --profile preview
@@ -100,7 +105,9 @@ npx eas-cli@latest build --platform android --profile preview
 
 Instale pelo link do EAS e siga [ANDROID_WIDGET.md](ANDROID_WIDGET.md).
 
-## 7. Publicar no portfólio
+Depois de instalar a V2, remova e adicione novamente widgets antigos para que o Android carregue o novo layout e a tela de configuração por instância.
+
+## 8. Publicar no portfólio
 
 Use:
 
@@ -110,7 +117,7 @@ Use:
 - Uma gravação curta concluindo tarefa e mostrando o widget atualizar.
 - Descrição: “Personal Mission OS local-first com React Native, Expo Router, IA estruturada, fallback offline e widget Android nativo”.
 
-## 8. Preparar a Play Store futuramente
+## 9. Preparar a Play Store futuramente
 
 Como o autor ainda não tem 18 anos, a conta Play Console precisa pertencer e ser verificada por um responsável adulto. O pacote definitivo já é `com.gustavoaraujo.nexusai`.
 
@@ -125,7 +132,7 @@ npx eas-cli@latest build --platform android --profile production
 ```
 
 6. Faça o primeiro upload manual na Play Console.
-7. Reúna pelo menos 12 testadores no teste fechado durante 14 dias contínuos, conforme a exigência atual para contas pessoais novas.
+7. Cumpra os requisitos de teste fechado mostrados pela Play Console no momento da publicação; eles podem variar conforme o tipo e a idade da conta.
 8. Corrija feedback, solicite acesso à produção e publique gradualmente.
 
 ## Atualizações

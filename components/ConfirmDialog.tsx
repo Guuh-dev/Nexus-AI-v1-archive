@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { Card } from "@/components/ui/Card";
 import { NexusButton } from "@/components/ui/NexusButton";
@@ -12,6 +13,7 @@ export function ConfirmDialog({
   destructive = false,
   onConfirm,
   onCancel,
+  children,
 }: {
   visible: boolean;
   title: string;
@@ -20,6 +22,7 @@ export function ConfirmDialog({
   destructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  children?: ReactNode;
 }) {
   const { colors } = useNexus();
   return (
@@ -29,6 +32,7 @@ export function ConfirmDialog({
           <Card elevated style={styles.card}>
             <NexusText variant="title">{title}</NexusText>
             <NexusText secondary>{message}</NexusText>
+            {children}
             <View style={styles.actions}>
               <NexusButton label="Cancelar" variant="ghost" onPress={onCancel} style={styles.flex} />
               <NexusButton label={confirmLabel} variant={destructive ? "danger" : "primary"} onPress={onConfirm} style={styles.flex} />
