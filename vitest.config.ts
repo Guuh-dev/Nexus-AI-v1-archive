@@ -10,7 +10,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@": new URL("./", import.meta.url).pathname
+      "@": new URL("./", import.meta.url).pathname,
+      "react-native": new URL("./tests/react-native.mock.ts", import.meta.url).pathname
     }
   }
 });

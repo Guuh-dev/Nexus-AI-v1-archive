@@ -197,7 +197,7 @@ export default function NexusScreen() {
 
   const handleChatContextMenu = useCallback(
     (chat: BrainChat) => {
-      const options: Array<{ label: string; action: () => void; destructive?: boolean }> = [
+      const options: { label: string; action: () => void; destructive?: boolean }[] = [
         {
           label: "Renomear",
           action: () => handleRenameChat(chat.id, chat.title || autoTitle(chat)),
@@ -1049,7 +1049,7 @@ function ReviewPanel({ review, generating, colors, previousReviews, onGenerate }
           {/* Insight */}
           <Card style={[styles.insightCard, { backgroundColor: `${colors.primary}0D` }]}>
             <NexusText variant="mono" color={colors.primarySoft}>PRINCIPAL INSIGHT</NexusText>
-            <NexusText variant="subtitle">"{review.topInsight}"</NexusText>
+            <NexusText variant="subtitle">“{review.topInsight}”</NexusText>
           </Card>
 
           {/* Summary */}
@@ -1149,7 +1149,7 @@ function ReviewPanel({ review, generating, colors, previousReviews, onGenerate }
         <View style={styles.emptyReview}>
           <PixelMascot state="sleeping" size={64} />
           <NexusText secondary style={styles.center}>
-            Nenhuma revisão gerada ainda. Clique em "Gerar revisão" para começar.
+            Nenhuma revisão gerada ainda. Clique em “Gerar revisão” para começar.
           </NexusText>
         </View>
       )}

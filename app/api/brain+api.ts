@@ -145,7 +145,7 @@ export async function POST(request: Request): Promise<Response> {
   const safeContext = sanitizeText(contextSnapshot, 2000);
   const systemPrompt = buildSystemPrompt(safeContext);
 
-  const chatMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+  const chatMessages: { role: "system" | "user" | "assistant"; content: string }[] = [
     { role: "system", content: systemPrompt },
     ...messages.map((m) => ({
       role: m.role as "user" | "assistant",

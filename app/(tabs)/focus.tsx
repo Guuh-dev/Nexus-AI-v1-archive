@@ -12,7 +12,7 @@ import type { FocusMode } from "@/types";
 
 export { RouteErrorBoundary as ErrorBoundary };
 
-const MODES: Array<{ id: FocusMode; label: string; minutes: number; description: string }> = [
+const MODES: { id: FocusMode; label: string; minutes: number; description: string }[] = [
   { id: "pomodoro", label: "Pomodoro 25/5", minutes: 25, description: "Ritmo clássico e leve" },
   { id: "profundo", label: "Profundo 50/10", minutes: 50, description: "Trabalho sério sem maratona" },
   { id: "fluxo", label: "Fluxo livre", minutes: 90, description: "Sem interrupção obrigatória" },

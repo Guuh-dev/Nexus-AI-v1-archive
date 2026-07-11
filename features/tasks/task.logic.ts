@@ -24,7 +24,7 @@ export function toggleMainMission(data: AppData, actionId?: string): AppData {
 }
 
 export function addTask(data: AppData, input: { title: string; description?: string; category: Category; priority: Priority; estimatedMinutes: number; recurring: boolean }): AppData {
-  if (!data.activePlan || data.activePlan.tasks.length >= 20) return data;
+  if (!data.activePlan || data.activePlan.tasks.length >= 5) return data;
   const title = sanitizeText(input.title, 120); if (!title) return data;
   const task: Task = { id: createId("task"), title, ...(input.description ? { description: sanitizeText(input.description, 300) } : {}), category: input.category, priority: input.priority, estimatedMinutes: Math.max(5, Math.min(240, Math.round(input.estimatedMinutes))), xp: PRIORITY_XP[input.priority], recurring: input.recurring, completed: false, source: "plan" };
   const next = withPlan(data, (tasks) => [...tasks, task]); return task.recurring ? { ...next, recurringTasks: [...next.recurringTasks, task] } : next;

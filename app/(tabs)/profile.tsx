@@ -13,7 +13,7 @@ const MASCOTS = [
   ["nexus-snake","🐍","Nexus","Principal"], ["professor-orbit","🧠","Orbit","Professor"], ["byte-fox","🦊","Byte","Explorador"], ["ember-dragon","🐲","Ember","Boss Mode"], ["nova-owl","🦉","Nova","Analista"],
 ] as const;
 
-const FEATURE_OPTIONS: Array<[FeatureKey, string, string]> = [
+const FEATURE_OPTIONS: [FeatureKey, string, string][] = [
   ["brain", "Nexus Brain", "Conversas, memória e contexto compacto"],
   ["replanning", "Replanejamento", "Propostas confirmáveis sem mexer no XP"],
   ["quickCapture", "Captura rápida", "Transforma texto em tarefa editável"],

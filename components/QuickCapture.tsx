@@ -1,12 +1,11 @@
 import { useRef, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
-import { Card } from "@/components/ui/Card";
+import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { NexusButton } from "@/components/ui/NexusButton";
 import { NexusText } from "@/components/ui/NexusText";
 import { useNexus } from "@/providers/NexusProvider";
 import { quickCapture } from "@/services/quick-capture.service";
 import type { QuickCaptureResult } from "@/types";
-import { radii, spacing } from "@/theme/theme";
+import { radii } from "@/theme/theme";
 
 const CATEGORY_LABELS: Record<string, string> = {
   desenvolvimento: "Desenvolvimento",
@@ -101,7 +100,7 @@ export function QuickCapture({ visible, onClose, onAdd }: Props) {
           </View>
 
           <NexusText secondary style={styles.hint}>
-            Escreva em linguagem natural: "estudar React por 30 min" ou "ligar pro cliente sobre proposta"
+            Escreva em linguagem natural: &quot;estudar React por 30 min&quot; ou &quot;ligar pro cliente sobre proposta&quot;
           </NexusText>
 
           {/* Input */}

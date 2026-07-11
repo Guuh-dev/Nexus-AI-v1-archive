@@ -12,7 +12,7 @@ import type { WidgetInstancePreferences, WidgetSize, WidgetStyle } from "@/types
 import { createId } from "@/utils/ids";
 
 const SIZES: WidgetSize[] = ["1x1", "2x1", "2x2", "3x2", "4x1", "4x2", "4x3", "4x4", "5x2"];
-const STYLES: Array<[WidgetStyle, string]> = [["nexus","Nexus"],["amoled","AMOLED"],["transparente","Transparente"],["glass","Glass"],["pixel","Pixel"],["minimalista","Minimalista"],["gamer","Gamer"],["neon","Neon"],["mascot","Mascote"],["privacy","Privacy"]];
+const STYLES: [WidgetStyle, string][] = [["nexus","Nexus"],["amoled","AMOLED"],["transparente","Transparente"],["glass","Glass"],["pixel","Pixel"],["minimalista","Minimalista"],["gamer","Gamer"],["neon","Neon"],["mascot","Mascote"],["privacy","Privacy"]];
 
 function makeInstance(): WidgetInstancePreferences { return { id: createId("widget"), name: "Meu widget", size: "4x2", style: "nexus", accentColor: "#8B5CF6", opacity: 0.92, textScale: "medio", rounded: "forte", glow: 1, mascotId: "nexus-snake", showMission: true, showTasks: true, showXp: false, showLevel: false, showStreak: true, showFocus: false, showProgress: true, taskCount: 3, progressShape: "barra", privacyMode: false, tapAction: "today", updatedAt: new Date().toISOString() }; }
 

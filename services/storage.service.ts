@@ -11,7 +11,7 @@ import {
   STORAGE_VERSION,
   TEMP_STORAGE_KEYS,
 } from "@/constants/defaults";
-import { appDataSchema } from "@/schemas/storage.schema";
+import { appDataSchema, preferencesSchema, progressSchema } from "@/schemas/storage.schema";
 import type { AppData, Profile } from "@/types";
 import { createId } from "@/utils/ids";
 
@@ -119,8 +119,42 @@ function recoverAppData(raw: unknown): AppData {
     onboardingDraft: source.onboardingDraft ?? {},
     history: Array.isArray(source.history) ? source.history : [],
     recurringTasks: Array.isArray(source.recurringTasks) ? source.recurringTasks : [],
-    preferences: { ...deepClone(DEFAULT_PREFERENCES), ...(source.preferences ?? {}) },
-    progress: { ...deepClone(DEFAULT_APP_DATA.progress), ...(source.progress ?? {}) },
+    preferences: (() => {
+      const candidate = {
+        ...deepClone(DEFAULT_PREFERENCES),
+        ...(source.preferences ?? {}),
+        widget: {
+          ...deepClone(DEFAULT_PREFERENCES.widget),
+          ...(source.preferences?.widget ?? {}),
+        },
+        featureFlags: {
+          ...deepClone(DEFAULT_FEATURE_FLAGS),
+          ...(source.preferences?.featureFlags ?? {}),
+        },
+        commandCenter: {
+          ...deepClone(DEFAULT_COMMAND_CENTER),
+          ...(source.preferences?.commandCenter ?? {}),
+        },
+      };
+      const parsedPreferences = preferencesSchema.safeParse(candidate);
+      return parsedPreferences.success
+        ? parsedPreferences.data
+        : deepClone(DEFAULT_PREFERENCES);
+    })(),
+    progress: (() => {
+      const candidate = {
+        ...deepClone(DEFAULT_APP_DATA.progress),
+        ...(source.progress ?? {}),
+        attributes: {
+          ...deepClone(DEFAULT_APP_DATA.progress.attributes),
+          ...(source.progress?.attributes ?? {}),
+        },
+      };
+      const parsedProgress = progressSchema.safeParse(candidate);
+      return parsedProgress.success
+        ? parsedProgress.data
+        : deepClone(DEFAULT_APP_DATA.progress);
+    })(),
     brainConversations: Array.isArray(source.brainConversations) ? source.brainConversations : [],
     brainMemories: Array.isArray(source.brainMemories) ? source.brainMemories : [],
     quickCaptureDrafts: Array.isArray(source.quickCaptureDrafts) ? source.quickCaptureDrafts : [],

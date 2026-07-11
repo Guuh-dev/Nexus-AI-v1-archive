@@ -8,7 +8,7 @@ import { Screen } from "@/components/ui/Screen";
 import { useNexus } from "@/providers/NexusProvider";
 import type { DashboardCardConfig, DashboardPreset, Preferences } from "@/types";
 
-const PRESETS: Array<{ id: DashboardPreset; label: string; description: string }> = [
+const PRESETS: { id: DashboardPreset; label: string; description: string }[] = [
   { id: "nexus-original", label: "Nexus Original", description: "Equilíbrio da identidade atual" },
   { id: "amoled", label: "AMOLED", description: "Preto puro e brilho contido" },
   { id: "minimalista", label: "Minimalista", description: "Só missão e próximo passo" },
